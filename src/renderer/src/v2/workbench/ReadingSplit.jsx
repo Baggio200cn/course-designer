@@ -2,6 +2,7 @@ import React, { Children, useLayoutEffect, useRef, useState } from 'react';
 import './reading-split.css';
 
 const layouts = {
+  assistant: { min:240, other:300, max:Infinity, default:0.43, ratio:true, label:"助手对话宽度" },
   navigation: { min:180, other:530, max:460, default:272, ratio:false, label:'课次或课程目录宽度' },
   dialogue: { min:240, other:260, max:Infinity, default:0.5, ratio:true, label:'微课助手对话宽度' },
 };

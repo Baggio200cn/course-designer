@@ -94,7 +94,7 @@ async function main() {
     const send=workspace.getByRole('button',{name:'发送'});
     await message.fill('第一题可以怎样改？');
     await send.click();
-    await workspace.getByText('可以把第一题改成课堂情境。',{exact:false}).waitFor();
+    await workspace.locator('.lc-output').getByText('可以把第一题改成课堂情境。',{exact:false}).waitFor();
     assert.equal(await body.innerText(),original);
     await message.fill('按刚才的建议，只改第一题');
     await send.click();

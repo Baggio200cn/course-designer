@@ -1,3 +1,4 @@
+import ReadingSplit from './ReadingSplit';
 import useTeacherUnderstanding from '../useTeacherUnderstanding';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -152,12 +153,12 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           <div><strong>修改已保存</strong><p>{saved} 请回到当前环节检查正文，再点页面右下角的确认按钮。</p></div>
           <button type="button" className="revision-primary" disabled={busy} onClick={() => embedded ? setSaved('') : setOpen(false)}>返回正文</button>
         </div>}
-        <div className="revision-columns">
+        <ReadingSplit kind="assistant" className="revision-columns">
           <aside><fieldset disabled={embedded && disabled} className="revision-controls">
             <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} onPaste={screenshot.paste}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
-            {dialogue.panel}
+            {dialogue.transcript}
             <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
             <button className="wb-btn" disabled={busy || !data || !instruction.trim()} onClick={async () => {
           const observation=await screenshotInput();
@@ -221,7 +222,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
               {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
             </details>}
           </fieldset></aside>
-          <main>
+          <main>{dialogue.output}
             <ScreenshotObservation text={observed} />
             {answer && <section className="revision-saved" aria-label="助手答复"><div><strong>{answer.question}</strong><p>{answer.reply}</p></div></section>}
             {proposal ? <div data-testid="revision-batch-diff">
@@ -254,7 +255,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           </section>}
           <details><summary>本份正文修订记录（可找回原文字）</summary>{(data?.history || []).slice().reverse().map((h, i) => <article key={i}><b>{h.at} · {location(h.path)}</b><pre>{h.before}</pre><p>修改后：</p><pre>{h.after}</pre></article>)}</details>
           </main>
-        </div>
+        </ReadingSplit>
         {(proposal?.changes.length || (!proposal && preview && field && draft !== field.text)) ? (
           <footer className="revision-actions">
             <span>采用后请返回正文复核并重新确认。</span>

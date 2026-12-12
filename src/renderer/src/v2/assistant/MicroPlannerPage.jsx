@@ -148,7 +148,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         const changed = (r.data.proposal?.plan?.shots || []).filter(shot => previous.has(shot.id) && previous.get(shot.id) !== shot.narration);
         setReceipt(changed.length ? '口播已保存：镜头 ' + changed.map(shot => shot.id).join('、') + '。可在右侧「口播」查看。' : '本轮改动已保存，可在右侧查看。');
       }
-      else if (r.data.receipt?.understanding) setReceipt('请核对左侧的理解，或继续补充要求。');
+      else if (r.data.receipt?.understanding) setReceipt('请核对右侧的本轮理解，或继续补充要求。');
       else if (r.data.receipt?.route==='directions') setReceipt('开场备选已保存到右侧，当前制作包保持原样。');
       else if (r.data.receipt) setReceipt(keepLocal ? '对话已保存。您手动编辑的内容仍待保存。' : '本轮对话已保存，片头稿未改动。');
     } catch (e) {
@@ -237,7 +237,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
               : error}</p>}
           </section>
           <div className="mp-compose">
-            {state.receipt?.understanding && <button type="button" className="mp-primary" disabled={Boolean(busy) || !!edited.current || !!message.trim()} onClick={()=>send('理解正确，按此更新草稿',state.receipt.understanding.id)}>理解正确，更新草稿</button>}
+
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
             <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onPaste={screenshot.paste} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
             <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy)} />
@@ -245,6 +245,10 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           </div>
         </aside>
         <section className="mp-result" ref={resultRef} aria-label="微课片头工作区">
+          {!showBatch && !historyResult && state.receipt?.understanding && <section className="mp-review" aria-label="本轮理解">
+            <h4>本轮要求 · 助手理解</h4><p>{state.receipt.understanding.summary}</p>
+            <button type="button" className="mp-primary" disabled={Boolean(busy) || !!edited.current || !!message.trim()} onClick={()=>send('理解正确，按此更新草稿',state.receipt.understanding.id)}>理解正确，更新草稿</button>
+          </section>}
           <ScreenshotObservation text={state?.messages?.findLast(row => row.screenshotText)?.screenshotText} />
           <div className="mp-result-head"><h3>{showBatch ? '批量制作与下载' : historyResult ? '以前这轮的结果' : '当前片头包'}</h3>
             {showBatch || historyResult ? <button onClick={() => { setShowBatch(false); setHistoryResult(null); }}>返回最新结果</button> : candidate && <button disabled={Boolean(busy) || staleCandidate} onClick={() => setEditing(v => !v)}>{editing ? '完成手动编辑' : '手动编辑'}</button>}</div>

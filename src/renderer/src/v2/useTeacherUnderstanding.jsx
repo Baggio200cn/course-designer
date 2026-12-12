@@ -1,3 +1,4 @@
+import WorkflowRole from './assistant/WorkflowRole';
 import React,{useEffect,useRef,useState} from 'react';
 
 // Only the acceptance button can run the stage-specific edit. The normal send path is read-only.
@@ -43,9 +44,16 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     catch(error){if(seq===serial.current)setTurns(rows=>[...rows,{role:'驭课',text:error.message}]);}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }
-  const panel=<div aria-live="polite">{turns.map((t,i)=><p key={i}><strong>{t.role}　</strong>{t.text}</p>)}
-    {working && <p role="status">正在处理本轮要求…</p>}
-    {pending && pending.input===input && pending.key===key && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>}</div>;
-  return {review,panel,working,turns,preview:preview?.key===key?preview:null,
-    clearPreview:()=>setPreview(null),pendingSummary:pending?.key===key?pending.summary:null,canAccept:pending?.key===key && pending.input===input,accept};
+  const canAccept=pending?.key===key && pending.input===input;
+  const visible=preview?.key===key ? preview : null;
+  const transcript=<div className="yk-understanding-log" aria-live="polite">{turns.map((t,i)=><p key={i}>
+    {t.role!=='老师' && <WorkflowRole role={scope.stage==='prep'?'material':scope.stage==='blueprint'?'schedule':scope.stage} size={24}/>} <strong>{t.role}　</strong>{t.text}</p>)}</div>;
+  const action=canAccept && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>;
+  const progress=working && <p role="status">正在处理本轮要求…</p>;
+  const panel=<div>{transcript}{progress}{action}</div>;
+  const output=<div className="yk-understanding-output" aria-live="polite">{progress}{visible &&
+    <section><strong>{visible.kind==='edit'?'本轮要求 · 助手理解':'本轮回复'}</strong><p>{visible.text}</p>
+      {canAccept && pending.summary!==visible.text && <p>待采用的要求 · {pending.summary}</p>}{action}</section>}</div>;
+  return {review,panel,transcript,output,working,turns,preview:visible,
+    clearPreview:()=>setPreview(null),pendingSummary:pending?.key===key?pending.summary:null,canAccept,accept};
 }

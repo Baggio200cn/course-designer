@@ -1,3 +1,4 @@
+import ReadingSplit from './ReadingSplit';
 import useTeacherUnderstanding from '../useTeacherUnderstanding';
 import React, { useState } from 'react';
 import WorkflowRole from '../assistant/WorkflowRole.jsx';
@@ -96,8 +97,8 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
   }
 
   return <section className="course-ppt-assistant" data-testid="course-ppt-assistant">
-    <div className="course-ppt-assistant-columns">
-      <aside><h4>选择课次</h4>
+    <ReadingSplit kind="assistant" className="course-ppt-assistant-columns">
+      <div className="course-ppt-controls"><aside><h4>选择课次</h4>
         <div className="course-ppt-actions">
           <button className="v2-btn v2-btn-xs" disabled={busy || disabled || !eligible.length}
             onClick={() => setSelected(eligible.map(item => item.lessonNumber))}>选择全部</button>
@@ -116,10 +117,10 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
         <textarea id="course-ppt-instruction" rows={5} placeholder={task} value={instruction}
           disabled={busy || disabled} onChange={event => setInstruction(event.target.value)} />
         <button className="v2-btn v2-btn-primary" disabled={busy || disabled || !targets.length}
-          onClick={() => draft(targets)}>起草所选 {targets.length} 节</button>{dialogue.panel}
+          onClick={() => draft(targets)}>起草所选 {targets.length} 节</button>{dialogue.transcript}
         <p role="status">{busy ? `正在处理… 已起草或检查 ${completed} 节` : '请在右侧核对候选修改后再采用。'}</p>
       </div>
-      <div className="course-ppt-result">
+      </div><div className="course-ppt-result">{dialogue.output}
         <h4>{active ? `第 ${active} 节修订结果` : '修订结果'}</h4>
         {active && <button className="v2-btn v2-btn-xs" disabled={busy || disabled} onClick={() => onPreview?.({ lessonNumber: active })}>打开本节课件</button>}
         {nextPending && <button className="v2-btn v2-btn-xs" disabled={busy}
@@ -150,7 +151,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
             onClick={() => draft(eligible.filter(item => item.lessonNumber === active), true, decision.trim())}>按我的意见重新起草本节</button>
         </>}
       </div>
-    </div>
+    </ReadingSplit>
     <footer><span role="status">{message && <>{message}　</>}{ready.length} 节 · {total} 处修改待采用</span>
       <button className="v2-btn v2-btn-primary" disabled={busy || disabled || !total} onClick={save}>采用所选修改并保存</button>
     </footer>

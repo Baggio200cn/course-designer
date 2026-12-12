@@ -1,3 +1,5 @@
+import WorkflowRole from './assistant/WorkflowRole';
+import ReadingSplit from './workbench/ReadingSplit';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
@@ -48,17 +50,18 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
   const concerns = [...new Set([...(quality?.topicAudit?.issues || []), ...(quality?.issues || [])])];
   return <section className="lc-workspace" data-testid="lecture-conversation-workspace">
     {preparationPanel}
-    <div className="lc-split">
+    <ReadingSplit kind="assistant" className="lc-split">
       <section className="lc-pane lc-assistant" aria-label="讲稿助手">
-        <h3>讲稿助手</h3>
+        <h3><WorkflowRole role="lecture"/> 讲稿助手</h3>
         <div className="lc-turns" ref={thread} role="log" aria-live="polite" data-testid="lecture-conversation">
           {turns.map((turn,index) => <div key={index} className={'lc-turn lc-' + turn.role}>
             <strong>{turn.role === 'user' ? '老师' : '讲稿助手'}</strong><p>{turn.text}</p>
           </div>)}
+          {dialogue.transcript}
           {working && <p role="status">{working}</p>}
         </div>
         {script && <form onSubmit={send}>
-          {dialogue.panel}
+
           <textarea aria-label="给讲稿助手的消息" rows={4} value={input} maxLength={4000}
             onChange={event => setInput(event.target.value)} placeholder={'可以提问，也可以告诉助手希望怎么改。'}/>
           <button type="submit" disabled={locked || dialogue.working || !input.trim()}>发送</button>
@@ -69,6 +72,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
       <section className="lc-pane lc-output" aria-label="讲稿预览">
         <header><h3>{title}</h3>{script && <span>{confirmed ? '正式稿' : '草稿'}</span>}</header>
         {timing?.estimatedSpeakingMinutes != null && <small>预计讲授 {timing.estimatedSpeakingMinutes} 分钟{timing.plannedSpeakingMinutes != null ? ' / 计划 ' + timing.plannedSpeakingMinutes + ' 分钟' : ''}</small>}
+        {dialogue.output}
         <article ref={preview} data-testid="lecture-transcript" tabIndex={0}>
           {confirmed && (cover?.imagePath && toLocalImgSrc ? <figure><img style={{maxWidth:'100%',maxHeight:220}} src={toLocalImgSrc(cover.imagePath)} alt="正式讲稿封面"/><figcaption>本节课件 P{cover.pageNumber} · {cover.title}</figcaption></figure> : cover===null ? <p>封面图待选</p> : null)}
           {script ? renderScript(script) : (loading ? '正在读取本节讲稿…' : canGenerate ? '草稿生成后在这里预览。' : '请先确认本节课件。')}
@@ -77,7 +81,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
           <ul>{concerns.map((issue,index) => <li key={index}>{typeof issue === 'string' ? issue : issue.detail || issue.message || issue.title || '请核对本节内容'}</li>)}</ul></details>}
         {recovery}
       </section>
-    </div>
+    </ReadingSplit>
     <footer className="lc-footer">
       <p role="status">{error || message}</p>
       <button type="button" disabled={locked || !canConfirm || confirmed}
