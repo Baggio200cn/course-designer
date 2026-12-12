@@ -1,3 +1,5 @@
+import WorkflowRole from './assistant/WorkflowRole';
+import ReadingSplit from './workbench/ReadingSplit';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useEffect, useRef, useState } from 'react';
 import './lecture-conversation-workspace.css';
@@ -84,25 +86,27 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
   }
   const disabled=loading || Boolean(working);
   return <section className="lc-workspace" data-testid={stage+"-conversation-workspace"}>
-    <div className="lc-split">
-      <section className="lc-pane lc-assistant" aria-label={assistant}><h3>{assistant}</h3>
+    <ReadingSplit kind="assistant" className="lc-split">
+      <section className="lc-pane lc-assistant" aria-label={assistant}><h3><WorkflowRole role={stage}/> {assistant}</h3>
         <div className="lc-turns" role="log" ref={log} aria-live="polite">
           {turns.map((item,i) => <div key={i} className={'lc-turn lc-' + item.role}><strong>{item.role==='user'?'老师':assistant}</strong><p>{item.text}</p></div>)}
+          {dialogue.transcript}
           {working && <p role="status">{working}</p>}
         </div>
         {artifact ? <form onSubmit={turn}>
-          {dialogue.panel}
+
           <textarea aria-label={"给"+assistant+"的消息"} rows={4} maxLength={4000} placeholder={config.editHint} value={instruction} onChange={event=>setInstruction(event.target.value)}/>
           <button disabled={disabled || dialogue.working || !instruction.trim()}>发送</button>
         </form> : !problem && <button type="button" disabled={disabled} onClick={()=>run('正在生成'+label+'草稿…',generate)}>生成{label}草稿</button>}
       </section>
       <section className="lc-pane lc-output" aria-label={"整份"+label+"预览"}><header><h3>第 {lessonNumber} 节 · {title}</h3>{artifact && <span>{confirmed?'正式'+label:'草稿'} · 共 {items.length} {unit}</span>}</header>
+        {dialogue.output}
         <article ref={preview} data-testid={stage+"-preview"} tabIndex={0}>
           {loading ? '正在读取本节'+label+'…' : problem ? problem : !artifact ? '生成草稿后，可在这里预览整份'+label+'。' :
             renderItems(items)}
         </article>
       </section>
-    </div>
+    </ReadingSplit>
     <footer className="lc-footer"><p role="status">{message}</p>
       {(problem || message.includes('重新读取')) && <button disabled={disabled} onClick={()=>run('正在读取…',refresh)}>重新读取{label}</button>}
       <button disabled={disabled || !items.length || confirmed} onClick={()=>reminder.current.showModal()}>{confirmed?'已保存正式'+label:'确认并保存正式'+label}</button>

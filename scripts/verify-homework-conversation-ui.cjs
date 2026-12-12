@@ -75,7 +75,7 @@ async function main(){
     const original=await preview.innerText();
     const modes=workspace.getByRole('combobox'),box=workspace.getByRole('textbox'),send=workspace.getByRole('button',{name:'发送'});
     await box.fill('第一项可以怎么调整？');await send.click();
-    await workspace.getByText('可以把第一项作业改为分组记录。',{exact:false}).waitFor();
+    await workspace.locator('.lc-output').getByText('可以把第一项作业改为分组记录。',{exact:false}).waitFor();
     assert.equal(await preview.innerText(),original);
     await box.fill('按刚才的建议只改第一项');await send.click();
     const apply=workspace.getByRole('button',{name:'理解正确，更新草稿'});

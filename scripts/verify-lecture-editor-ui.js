@@ -164,7 +164,7 @@ const { chromium } = require('playwright-core');
     const input=workspace.getByRole('textbox',{name:'给讲稿助手的消息'});
     await input.fill('第一段可以怎样讲？');
     await send.click();
-    await workspace.getByText('可从例子开始。').waitFor();
+    await workspace.locator('.lc-output').getByText('可从例子开始。').waitFor();
     assert.equal(await body.innerText(),'重新生成后已落库的新正文');
     await input.fill('照刚才的建议改开头');
     await send.click();
