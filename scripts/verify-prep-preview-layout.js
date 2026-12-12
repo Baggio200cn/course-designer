@@ -71,6 +71,19 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     }
     await right.getByText('原素材 · 第1课.md').click();
     await right.getByText('原教材核验正文',{exact:true}).waitFor();
+    const restoreOld=()=>page.evaluate(()=>sessionStorage.setItem('prepFixture',JSON.stringify({revision:123,stamp:'signed',turns:[{
+      id:123,status:'ready',confirmedId:4,message:'补充卡片模板\n已确认的理解：生成四张模板',result:{draft:{}}}]})));
+    await restoreOld();await page.reload();
+    await right.getByRole('button',{name:'按已确认要求生成模板'}).click();
+    await right.getByRole('heading',{name:'本轮生成的模板与素材'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.writes),1);
+    await restoreOld();await page.reload();
+    await right.getByRole('button',{name:'按已确认要求生成模板'}).waitFor();
+    await input.fill('可以');await send.click();
+    await right.getByRole('heading',{name:'本轮生成的模板与素材'}).waitFor();
+    assert.equal(await input.inputValue(),'');
+    assert.equal(await page.evaluate(()=>window.writes),1);
+    console.log('PASS approved historical template request dispatches without another understanding round');
     console.log('PASS reload and open original, four templates and supplement');
     console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
   } finally {await browser.close();}
