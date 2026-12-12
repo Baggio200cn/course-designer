@@ -131,13 +131,16 @@ async function chat(db, p, client, runtime = {}) {
     content: fs.readFileSync(path.join(__dirname, '../../../prompts/micro-intro-planner.md'), 'utf8') }]);
   return client.chatJson({ systemPrompt, userPrompt: JSON.stringify({ mode, durationSec, course: before.notebook.name, lessonNumber: before.lessonNumber, sources, currentPlan, history, screenshotObservation: screenshotText, message }), maxTokens: mode === 'plan' ? 12000 : 4000, temperature: 0.3, responseFormat: true });
   };
+  const handoff=mode==='agent' && p.dialogueVersion===2
+    ? await require('./confirmed-handoff.service').readHandoff(db,before.notebook,
+      {notebookId:before.notebookId,stage:'video',lessonNumber:before.lessonNumber},message,'') : null;
   const previousProposal = before.session?.content?.proposal;
   const reusableProposal = previousProposal && previousProposal.sourceVersion === before.sourceVersion && previousProposal.targetVersion === before.targetVersion && !previousProposal.appliedArtifactId ? previousProposal : null;
   if (p.draftPlan && !reusableProposal) throw new Error('待修改候选已过期，请刷新后重新策划');
   const currentPlan = p.draftPlan ? validatePlan(p.draftPlan, before, reusableProposal.plan.durationSec)
     : reusableProposal?.plan || (!before.target?.dirty && before.target?.content?._introPackage?.sourceVersion === before.sourceVersion ? before.target.content._introPackage : null);
   // Real clients use the bounded native tool loop. The legacy JSON contract remains for older test adapters.
-  const agentResult = mode==='agent' && p.dialogueVersion===2 ? await require('./micro-understanding.service').converse({state:before,message,durationSec,currentPlan,client,mode,runtime,validatePlan,screenshotText},p.approvalId,p.reviewNarration) : typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
+  const agentResult = mode==='agent' && p.dialogueVersion===2 ? await require('./micro-understanding.service').converse({state:before,handoff,message,durationSec,currentPlan,client,mode,runtime,validatePlan,screenshotText},p.approvalId,p.reviewNarration) : typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
   const raw = agentResult ? { reply:agentResult.reply, plan:agentResult.draft.plan } : await legacyRequest();
   if (client.lastMeta?.finishReason === 'length') throw new Error('策划回复被截断，未作为完整方案保存');
   const data = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;

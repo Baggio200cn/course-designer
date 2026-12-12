@@ -170,6 +170,8 @@ async function run(db,event,p, guard) {
         receipt[id]={state:'draft',reason:'草稿已生成，待审核',startedAt,finishedAt:new Date().toISOString()};
       }
     } catch(e) { receipt[id]={...receipt[id],state:'failed',reason:e.message,...(e.code ? {code:e.code} : {}),finishedAt:new Date().toISOString()}; }
+    receipt[id]={...receipt[id],lessonNumber:c.lessonNumber,stage:c.stage,sourceVersion:c.sourceVersion,
+      nextAction:receipt[id].state==='draft'?'teacher_review':receipt[id].state==='failed'?'review_failure':'check_status'};
     await save();
   }
   return {success:true,data:{cells:receipt}};

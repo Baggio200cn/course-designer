@@ -13,6 +13,14 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     return ()=>{serial.current++;};
   },[key]);
   useEffect(()=>{setTurns([]);},[scopeKey]);
+  async function applyReviewed(p) {
+    if(p.handoffKey) {
+      const reply=await api.understandTeacherRequestV2({...scope,instruction:p.summary.slice(0,5000),checkHandoff:p.handoffKey});
+      if(!reply?.success || !reply.data?.current) throw Error(reply?.error || '请重新核对上游版本。');
+      if(p.key!==live.current.key) return;
+    }
+    await p.execute(p.summary);
+  }
   async function review(instruction,context,execute){
     if(lock.current || !instruction?.trim()) return;
     const previous=pending?.key===key ? pending : null;
@@ -27,13 +35,13 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
       if(seq!==serial.current || live.current.key!==key || live.current.input!==input) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
       if(data.data.kind==='approve' && previous){
-        await previous.execute(previous.summary);
+        await applyReviewed(previous);
         return;
       }
       append(data.data.reply,'助手');
-      setPreview({key,kind:data.data.kind,text:data.data.reply});
+      setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
       if(data.data.kind==='answer' && previous) setPending({...previous,input});
-      if(data.data.kind==='edit')setPending({key,input,execute,summary:data.data.reply});
+      if(data.data.kind==='edit')setPending({key,input,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
     } catch(e){if(seq===serial.current)append(e.message,'驭课');}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }
@@ -41,7 +49,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     if(lock.current || !pending || pending.key!==live.current.key || pending.input!==live.current.input) return;
     lock.current=true;setWorking(true);
     const seq=serial.current;
-    try{await pending.execute(pending.summary);if(seq===serial.current)setPending(null);}
+    try{await applyReviewed(pending);if(seq===serial.current)setPending(null);}
     catch(error){if(seq===serial.current)setTurns(rows=>[...rows,{role:'驭课',text:error.message}]);}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }
@@ -51,10 +59,15 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     <strong>{t.role}　</strong>{t.text}</p>)}</div>;
   const action=canAccept && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>;
   const progress=working && <p role="status">正在处理本轮要求…</p>;
-  const panel=<div>{transcript}{progress}{action}</div>;
+  const receipt=visible?.receipt;
+  const contextDetails=receipt && <details><summary>本轮依据与模型用量</summary>
+    {(receipt.sources || []).map(s=><p key={s.id}>{s.label} · 已确认 · 版本 {s.version.slice(0,8)}</p>)}
+    <p>备课资料摘录 {receipt.excerptCount} 条 · 本轮输入 {receipt.inputTokens ?? '未返回'} tokens · 输出 {receipt.outputTokens ?? '未返回'} tokens</p>
+    <p>本次输出上限 {receipt.outputLimit} tokens。模型窗口容量待核实。</p></details>;
+  const panel=<div>{transcript}{contextDetails}{progress}{action}</div>;
   const output=<div className="yk-understanding-output" aria-live="polite">{progress}{visible &&
     <section><strong>{visible.kind==='edit'?'本轮要求 · 助手理解':'本轮回复'}</strong><p>{visible.text}</p>
-      {canAccept && pending.summary!==visible.text && <p>待采用的要求 · {pending.summary}</p>}{action}</section>}</div>;
-  return {review,panel,transcript,output,working,turns,preview:visible,
+      {canAccept && pending.summary!==visible.text && <p>待采用的要求 · {pending.summary}</p>}{action}{contextDetails}</section>}</div>;
+  return {review,panel,transcript,output,contextDetails,working,turns,preview:visible,
     clearPreview:()=>setPreview(null),pendingSummary:pending?.key===key?pending.summary:null,canAccept,accept};
 }

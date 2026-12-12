@@ -200,7 +200,8 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
     }
     for (let step = 0; !reply && step < budget.modelCalls; step++) {
       await checkCancel();
-      if (tokens >= budget.outputTokens || JSON.stringify(messages).length > LIMITS.contextChars) throw Error('本轮达到调用/上下文预算，已有草稿保留；请缩小本轮任务');
+      if (tokens >= budget.outputTokens) throw Error('本轮累计输出已达上限，已有草稿保留。');
+      if (JSON.stringify(messages).length > LIMITS.contextChars) throw Error('本轮消息长度已达工作台上限，已有草稿保留；请按镜头继续。');
       await report('model', `正在等待${client.endpointId === 'kimi-k3' ? ' Kimi ' : '策划模型'}回复`);
       const available = kit.availableTools().filter(t => !kit.writeHandled || t.function.name !== kit.scope?.tool);
       const assistant = await client.chatAgent({ messages, tools: available, toolChoice: requiredTool ? {type:'function', function:{name:requiredTool}} : 'auto',
@@ -251,7 +252,7 @@ async function run({ state, message, durationSec, currentPlan, client, mode, dra
         messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) });
       }
     }
-    if (!reply) throw Error('助手在本轮预算内未完成回复，已有对话和草稿保留');
+    if (!reply) throw Error('本轮模型调用次数已达上限，已有对话和草稿保留');
     if (kit.scope && !kit.writeHandled) throw Error('助手未完成指定的局部修改，原稿保留');
     if (kit.turn.route === 'package' && state.sources.filter(s => ['ppt_outline','lecture_final'].includes(s.type)).every(s=>s.usable) && (!kit.edited || !kit.draft.plan)) throw Error('尚未形成有本节依据的完整制作包，原稿保留，请核对资料或缩小任务');
     await checkCancel(); await report('saving', kit.edited ? '正在保存对话与本轮草稿' : '正在保存回复');
