@@ -29,7 +29,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
     catch (e) { setError(e.message || '请求失败，请重试'); }
     finally { lock.current = false; setWorking(''); }
   }
-  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage:'lecture'},script,input);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,lessonNumber,stage:'lecture'},script,input, setInput);
   function send(event) {
     event.preventDefault();
     const instruction = input.trim();

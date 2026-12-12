@@ -62,7 +62,7 @@ export default function BatchReviewPanel({
   const [pickedReasons, setPickedReasons] = useState([]);
   const [note, setNote] = useState('');
   const [instruction, setInstruction] = useState('');
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage},rejecting?.artifactId,instruction);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage},rejecting?.artifactId,instruction, setInstruction);
   const [exporting, setExporting] = useState(false);
   const [wsRoot, setWsRoot] = useState('');
   const [dbPath, setDbPath] = useState('');   // 2026-08-06：数据库真实路径，排障用

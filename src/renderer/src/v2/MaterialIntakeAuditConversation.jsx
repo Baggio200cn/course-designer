@@ -23,7 +23,7 @@ export default function MaterialIntakeAuditConversation({ notebookId, api, finge
   };
   useEffect(() => { if (!settled || !state?.needsAudit || busy || attempted.current.has(state.auditKey + ':' + (state.continuation || 0))) return undefined; const timer = setTimeout(() => run(), 1500); return () => clearTimeout(timer); }, [settled, state?.auditKey, state?.needsAudit, state?.continuation, busy]);
   useEffect(() => { if (state?.report?.state !== 'running') return undefined; const ticket = epoch.current; const timer = setInterval(() => load(ticket).catch(failure => { if (ticket === epoch.current) setError(failure.message); }), 4000); return () => clearInterval(timer); }, [state?.report?.state, state?.auditKey]);
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'prep'},state?.auditKey,goal);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'prep'},state?.auditKey,goal, setGoal);
   const saveGoal = async understood => {
     if(typeof understood!=='string') return dialogue.review(goal,{question:state?.coreQuestion},summary=>saveGoal(summary));
     const ticket = epoch.current; setBusy(true); setError('');

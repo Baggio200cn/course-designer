@@ -11,7 +11,7 @@ export default function BlueprintDraftPanel({ api, notebookId, dirty, onApply })
   const [error, setError] = useState(false);
   const points = new Map((proposal?.schedule.teachingPlan.points || []).map(point => [point.id, point]));
 
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'blueprint'},proposal?.schedule?.schedule,instruction);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'blueprint'},proposal?.schedule?.schedule,instruction, setInstruction);
   async function draft(understood) {
     if(typeof understood!=='string') return dialogue.review(instruction.trim()||'起草整门课的蓝图',proposal?.schedule,summary=>draft(summary));
     setPending(true);

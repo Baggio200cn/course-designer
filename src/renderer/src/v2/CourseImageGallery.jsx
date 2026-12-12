@@ -57,7 +57,7 @@ function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,mess
     lastExample.current=example;
     input.current?.focus();
   }
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'ppt',lessonNumber:page._lessonNumber,pageNumber:page.pageNumber},[page.pageNumber,page.revision],text);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'ppt',lessonNumber:page._lessonNumber,pageNumber:page.pageNumber},[page.pageNumber,page.revision],text, setText);
   async function propose(understood) {
     if(sending.current || busy || (!text.trim() && !screenshot.image))return;
     if(typeof understood!=='string'){

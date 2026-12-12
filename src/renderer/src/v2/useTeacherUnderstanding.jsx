@@ -2,7 +2,7 @@ import { focusContext } from '../../../shared/teacher-context.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 
 // Only the acceptance button can run the stage-specific edit. The normal send path is read-only.
-export default function useTeacherUnderstanding(api,scope,version,input) {
+export default function useTeacherUnderstanding(api,scope,version,input,setInput) {
   const scopeKey=JSON.stringify(scope);
   const key=JSON.stringify([scope,version]);
   const live=useRef({}),serial=useRef(0),lock=useRef(false);
@@ -21,7 +21,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
     }
     await p.execute(p.summary);
   }
-  async function review(instruction,context,execute){
+  async function review(instruction,context,execute,resetComposer){
     if(lock.current || !instruction?.trim()) return;
     const previous=pending?.key===key ? pending : null;
     const seq=++serial.current;
@@ -32,16 +32,25 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
       const history=turns.slice(-6).map(t=>t.role+'：'+t.text.slice(-1000)).join('\n');
       const data=await api.understandTeacherRequestV2({...scope,instruction,context:focusContext(context,instruction,history,20000,scope.stage),
         pending:previous?.summary,history});
-      if(seq!==serial.current || live.current.key!==key || live.current.input!==input) return;
+      if(seq!==serial.current || live.current.key!==key) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
+      const clearSent = () => {
+        if(live.current.input!==input) return input;
+        if(resetComposer) return resetComposer();
+        setInput('');
+        return '';
+      };
       if(data.data.kind==='approve' && previous){
+        if(live.current.input!==input) {setPending(previous);return;}
         await applyReviewed(previous);
+        if(seq===serial.current && live.current.key===key) clearSent();
         return;
       }
+      const emptyInput=clearSent();
       append(data.data.reply,'助手');
       setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
-      if(data.data.kind==='answer' && previous) setPending({...previous,input});
-      if(data.data.kind==='edit')setPending({key,input,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
+      if(data.data.kind==='answer' && previous) setPending({...previous,input:emptyInput});
+      if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
     } catch(e){if(seq===serial.current)append(e.message,'驭课');}
     finally{if(seq===serial.current){lock.current=false;setWorking(false);}}
   }

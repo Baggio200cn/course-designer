@@ -68,7 +68,7 @@ function PerPageRegenerate({ api, lessonNumber, currentPage, updateCurrentPage, 
   };
 
   const dialogue = useTeacherUnderstanding(api, { notebookId, stage: 'ppt', lessonNumber, pageNumber: currentPage.pageNumber },
-    [currentPage.title, currentPage.keyContent, referenceImage?.name, screenshot.image?.name], instruction);
+    [currentPage.title, currentPage.keyContent, referenceImage?.name, screenshot.image?.name], instruction, setInstruction);
   const onRegenerate = async (summary) => {
     if (!instruction.trim() && !referenceImage && !screenshot.image) {
       window.alert('请输入修改指令，或上传参考图');

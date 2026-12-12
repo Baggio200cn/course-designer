@@ -98,7 +98,7 @@ export default function LectureChatPanel({
   };
 
   // 发送指令 + attachments 给 AI，返回 patched script
-  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'lecture',lessonNumber:lessonMeta?.lessonNumber},[currentScript,attachments.map(a=>a.name)],instruction);
+  const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'lecture',lessonNumber:lessonMeta?.lessonNumber},[currentScript,attachments.map(a=>a.name)],instruction, setInstruction);
   const handleSend = async understood => {
     if (!instruction.trim() && attachments.length === 0) {
       window.alert('请输入指令或上传素材');
