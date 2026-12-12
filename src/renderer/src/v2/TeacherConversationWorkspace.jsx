@@ -167,7 +167,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
   </>;
 }
 
-export default function TeacherConversationWorkspace({ api, notebookId, phase, attachment, attachmentRevision, onNext, onConfirmed }) {
+export default function TeacherConversationWorkspace({ api, notebookId, phase, materials = [], attachment, attachmentRevision, onNext, onConfirmed }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const screenshot = useConversationScreenshot(api);
@@ -341,7 +341,15 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, a
          {confirmed && current?.handoff && <details><summary>已确认的环节交接</summary>
           <p>交给{current.handoff.nextStage==='blueprint'?'课程蓝图':'教学设计'} · 确认版本 {current.handoff.targetVersion.slice(0,8)}</p>
           {current.handoff.upstream && <p>依据备课稿版本 {current.handoff.upstream.version.slice(0,8)}</p>}</details>}
-        {prep && !preview && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
+        {prep && result?.resources?.length > 0 && <section className="yk-conversation-card"><h3>本轮生成的模板与素材</h3>
+          {result.resources.map((r,i)=><details key={i}><summary>{r.kind} · {r.title}</summary><p style={{whiteSpace:'pre-wrap'}}>{r.text}</p></details>)}</section>}
+        {prep && !result?.resources?.length && /卡片模[版板]/.test(current?.message || '') && !result?.materialDraft &&
+          <section className="yk-conversation-card"><p>这轮记录中没有保存模板正文。</p><button type="button" className="v2-btn" disabled={busy || working}
+            onClick={()=>send(current.message)}>重新准备模板</button></section>}
+        {prep && materials.length>0 && <section className="yk-conversation-card"><h3>备课素材预览</h3>
+          {materials.map(m=><details key={m.id}><summary>{m.generatedPrepKind || (m.webProvenance?'补充来源':'原素材')} · {m.fileName}</summary>
+            <p style={{whiteSpace:'pre-wrap',maxHeight:340,overflow:'auto'}}>{m.text || '此资料尚无可读取的正文。'}</p></details>)}</section>}
+        {prep && !preview && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
         <details key={preview ? 'focus' : current?.id} open={!(prep && (preview || result?.materialDraft || draft?.materialDraft))}>
           <summary>{prep?'查看完整备课稿与资料':'查看蓝图与资料'}</summary>
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />

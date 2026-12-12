@@ -5,7 +5,7 @@ const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import Workspace from './src/renderer/src/v2/TeacherConversationWorkspace';
-let state={turns:[],revision:1,stamp:'prep1'};
+let state=JSON.parse(sessionStorage.getItem('prepFixture') || 'null') || {turns:[],revision:1,stamp:'prep1'};
 const wait=()=>new Promise(r=>setTimeout(r,350));
 window.writes=0;
 const api={
@@ -15,9 +15,11 @@ const api={
     if(p.instruction==='重试问题')return {success:false,error:'连接失败，请重试'};
     if(p.instruction==='边界在哪里')return {success:true,data:{kind:'answer',reply:'已确认的边界在备课稿中'}};
     return {success:true,data:{kind:'edit',reply:'分配四学时，再整理五项能力和两课大纲。'}}},
-  sendTeacherConversationV2:async()=>{window.writes++;await wait();state={...state,revision:2,turns:[{id:1,current:true,status:'ready',message:'拆分学时',result:{reply:'初稿已整理',materialDraft:'第1课和第2课的大纲初稿',draft:{goal:'梳理知识',audience:'教师',boundaries:'两课',totalHours:4,minutesPerHour:60}}}]};return {success:true,data:state}}
+  sendTeacherConversationV2:async p=>{window.writes++;await wait();state={...state,revision:2,turns:[{id:1,current:true,status:'ready',message:'拆分学时',result:{reply:'初稿已整理',materialDraft:'第1课和第2课的大纲初稿',draft:{goal:'梳理知识',audience:'教师',boundaries:'两课',totalHours:4,minutesPerHour:60}}}]};
+    if(p.message.includes('模板'))state.turns[0].result.resources=['A卡','B卡','C卡','D卡','教学建议'].map((title,i)=>({title,kind:i<4?'模板':'建议',text:'正文 '+title}));
+    sessionStorage.setItem('prepFixture',JSON.stringify(state));return {success:true,data:state}}
 };
-createRoot(document.querySelector('main')).render(<Workspace api={api} phase="prep" notebookId={1}/>);
+createRoot(document.querySelector('main')).render(<Workspace api={api} phase="prep" materials={[{id:'original',fileName:'第1课.md',text:'原教材核验正文'}]} notebookId={1}/>);
 `;
 (async()=>{
   const files=buildSync({stdin:{contents:fixture,loader:'jsx',resolveDir:process.cwd()},outdir:'out',bundle:true,write:false,loader:{'.webp':'dataurl','.png':'dataurl'} }).outputFiles;
@@ -59,6 +61,17 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     assert.equal(await page.evaluate(()=>window.writes),1);
     const confirm=right.getByRole('button',{name:'确认备课稿'});
     assert((await confirm.boundingBox()).y<800);
+    await input.fill('请做四张模板');await send.click();
+    await right.getByRole('button',{name:'理解正确，更新草稿'}).click();
+    await right.getByRole('heading',{name:'本轮生成的模板与素材'}).waitFor();
+    await page.reload();
+    for(const name of ['A卡','B卡','C卡','D卡','教学建议']){
+      await right.locator('summary').filter({hasText:name}).click();
+      await right.getByText('正文 '+name,{exact:true}).waitFor();
+    }
+    await right.getByText('原素材 · 第1课.md').click();
+    await right.getByText('原教材核验正文',{exact:true}).waitFor();
+    console.log('PASS reload and open original, four templates and supplement');
     console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

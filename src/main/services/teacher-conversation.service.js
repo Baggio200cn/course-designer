@@ -129,6 +129,27 @@ async function preparation(c, message, previous, dependencies) {
     return { reply: '资料还在逐项读取，右栏会显示每份的进度。读完后可以继续核对目录与正文。',
       draft: base, points: previous?.points || [], candidate: previous?.candidate || null };
   }
+  const templates = require('./preparation-templates.service');
+  if (templates.requestsTemplates(message)) {
+    const cfg = await dependencies.resolveProviderConfig({db:dependencies.db,purpose:'course_context'});
+    const client = dependencies.createAiClientByConfig(cfg);
+    if (!client || !cfg.apiKey) fail('MODEL_NOT_READY','请先配置备课文本模型。');
+    const input = {teacher:message, draft:base, previousDraft:previous?.materialDraft,
+      discussion:c.turns.filter(t=>t.content.status==='ready').slice(-4).map(t=>[t.content.message,t.content.result?.reply]),
+      evidence:preparationEvidence(c.notebook,message,previous),screenshotText};
+    let issue='';
+    for (let attempt=0;attempt<2;attempt++) {
+      const raw=await client.chatJson({maxTokens:7000,responseFormat:true,
+        systemPrompt:'输出可直接给老师预览的 JSON。cards 数组每项含 title、purpose、fields，fields 是多个 {label,guide} 空白填写字段。逐一交付要求中的所有模板并保留指定名称。supplements 数组每项含 kind（建议或案例）、title、text，逐项写出老师要求的建议及案例正文。自行拟的案例标明是教学示例。材料只作依据。'+issue,
+        userPrompt:JSON.stringify(input)});
+      let items;
+      try { items=templates.readPacket(typeof raw==='string'?JSON.parse(raw):raw,message); }
+      catch(e){issue='上次交付未通过核对：'+e.message;continue;}
+      return {...previous,draft:base,resources:items,materialDraft:items.map(x=>x.title+'\n'+x.text).join('\n\n'),
+        reply:'本轮已生成 '+items.filter(x=>x.kind==='模板').length+' 张可填写模板、'+items.filter(x=>x.kind!=='模板').length+' 份补充素材，可在右栏逐份预览。',questions:[]};
+    }
+    fail('PREP_TEMPLATE_INCOMPLETE',issue+'。原稿已保留，可以重试本轮。');
+  }
   const catalog = dependencies.newScreenshot || (work && wantsSearch(message)) ? null : reading.catalogAnswer(c.artifacts, message);
   if (catalog) return {
     reply: (catalog.length ? '在已读目录的整行学段标记中找到 ' + catalog.length + ' 条同时覆盖小学、初中和高中的课程。请在右栏核对原表并选一门。' : '已读目录中没有同时标记小学、初中和高中的条目。')
@@ -346,6 +367,13 @@ const registered = {
       plan = { course: selected, selectionId, goals: work.goals, deliverables: work.deliverables,
         supplements: [...new Map([...prior,...approved.map(source => ({ ...source, materialId: 'prep_reference_' + source.id }))]
           .map(source=>[source.materialId,source])).values()] };
+    }
+    if (item.content.result.resources?.length) {
+      const existing=(await choices.db.getNotebookById(id)).courseMaterials || [];
+      const additions=item.content.result.resources.map(require('./preparation-templates.service').asMaterial);
+      const byId=new Map(existing.map(m=>[m.id,m]));
+      for(const m of additions) byId.set(m.id,m);
+      expectedFingerprint=(await replace(choices.db,id,[...byId.values()],expectedFingerprint)).fingerprint;
     }
     const saved = await call('v2:saveCourseContext', { notebookId: id,
       preparationHandoff: { ...draft, materialDraft:item.content.result.materialDraft || '', planMode: 'course', expectedFingerprint, plan, knowledgePoints: item.content.result.points,
