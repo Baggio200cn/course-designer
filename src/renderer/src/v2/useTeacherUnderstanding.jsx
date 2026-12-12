@@ -5,9 +5,10 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
   const scopeKey=JSON.stringify(scope);
   const key=JSON.stringify([scope,version]);
   const live=useRef({}),serial=useRef(0),lock=useRef(false);
+  const [preview,setPreview]=useState(null);
   const [turns,setTurns]=useState([]),[pending,setPending]=useState(null),[working,setWorking]=useState(false);
   live.current={key,input};
-  useEffect(()=>{serial.current++;lock.current=false;setWorking(false);setPending(null);
+  useEffect(()=>{serial.current++;lock.current=false;setWorking(false);setPending(null);setPreview(null);
     return ()=>{serial.current++;};
   },[key]);
   useEffect(()=>{setTurns([]);},[scopeKey]);
@@ -28,6 +29,7 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
         return;
       }
       append(data.data.reply,'助手');
+      setPreview({key,kind:data.data.kind,text:data.data.reply});
       if(data.data.kind==='answer' && previous) setPending({...previous,input});
       if(data.data.kind==='edit')setPending({key,input,execute,summary:data.data.reply});
     } catch(e){if(seq===serial.current)append(e.message,'驭课');}
@@ -44,5 +46,6 @@ export default function useTeacherUnderstanding(api,scope,version,input) {
   const panel=<div aria-live="polite">{turns.map((t,i)=><p key={i}><strong>{t.role}　</strong>{t.text}</p>)}
     {working && <p role="status">正在处理本轮要求…</p>}
     {pending && pending.input===input && pending.key===key && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>}</div>;
-  return {review,panel,working};
+  return {review,panel,working,turns,preview:preview?.key===key?preview:null,
+    clearPreview:()=>setPreview(null),pendingSummary:pending?.key===key?pending.summary:null,canAccept:pending?.key===key && pending.input===input,accept};
 }
