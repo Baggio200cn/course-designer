@@ -1,0 +1,113 @@
+/* Teacher screen only. Keep slide canvases, print styles and exported documents independent. */
+@media screen {
+  .v2-shell {
+    --surface:#f5f7f8; --line:#dfe6e8; --ink:#182f38; --muted:#526974;
+    --action:#066e65; --soft:#e6f3ef;
+    --yk-bg:var(--surface); --yk-line:var(--line); --yk-ink:var(--ink);
+    --yk-sub:var(--muted); --yk-navy:var(--ink); --yk-navy-2:var(--action);
+    --yk-cyan:var(--action); --yk-cyan-soft:var(--soft); --yk-radius:14px;
+    background:var(--surface) !important; color:var(--ink);
+    font:16px/1.75 Inter,"PingFang SC","Microsoft YaHei",sans-serif;
+    letter-spacing:normal;
+  }
+  .v2-shell :is(.flow-root,.flow-modal,.wb-root) {
+    --fl-bg:var(--surface); --fl-line:var(--line); --fl-panel2:#f8fafb;
+    --fl-ink:var(--ink); --fl-muted:var(--muted); --fl-accent:var(--action); --fl-accent-soft:var(--soft);
+    --wb-bg:var(--surface); --wb-line:var(--line); --wb-panel2:#f8fafb;
+    --wb-ink:var(--ink); --wb-muted:var(--muted); --wb-accent:var(--action); --wb-accent-soft:var(--soft);
+  }
+  .v2-shell :is(.v2-btn,.yk-back,.yk-card,.yk-home-hero button,.yk-conversation-compose textarea,.lc-pane textarea,.mp-page textarea) {
+    font-family:inherit; font-size:15px; line-height:1.55;
+  }
+  .v2-shell .v2-btn { border-radius:10px; }
+  .v2-shell .v2-btn-secondary { color:var(--ink); border-color:var(--line); }
+  .v2-shell .v2-btn-primary, .v2-shell .v2-topbar.v48-topbar .yk-back,
+  .v2-shell .mp-page button.mp-primary {
+    background:var(--action) !important; color:white !important; border-color:var(--action) !important; border-radius:10px;
+  }
+  .v2-shell .v2-btn-primary:hover:not(:disabled),.v2-shell .yk-home-hero button:hover {background:#084e4c !important;color:white;border-color:#084e4c !important}
+  .v2-shell :is(button,summary,textarea):focus-visible { outline:3px solid #21998d; outline-offset:2px; }
+  .v2-shell .yk-home { background:var(--surface); min-height:0; flex:1; overflow:auto; padding-bottom:28px; }
+  .v2-shell .yk-home-top, .v2-shell .v2-topbar.v48-topbar {
+    background:white !important;border-bottom:1px solid var(--line) !important;color:var(--ink) !important;
+    flex-wrap:wrap; gap:10px; padding:12px 3%; box-sizing:border-box; flex-shrink:0;
+  }
+  .v2-shell .v2-topbar.v48-topbar {height:auto !important;min-height:56px;padding:9px 18px !important}
+  .v2-shell .v2-topbar.v48-topbar .v2-btn { border:1px solid var(--line) !important; border-radius:10px; font-size:15px; }
+  .v2-shell .v2-topbar.v48-topbar .v2-btn:is(:hover,.v48-on),.v2-shell .yk-conversation-navigation button:is(:hover,[aria-current]),
+  .v2-shell .v2-btn-secondary:hover { background:var(--soft) !important;color:var(--action) !important;border-color:transparent !important; }
+  .v2-shell .v48-topbar-course {border-color:var(--line); color:var(--ink); min-width:0}
+  .v2-shell .v48-topbar-course b {font-size:18px}
+  .yk-home :is(.yk-wall,.yk-home-hero,.yk-library-heading) {width:92%;max-width:1390px;box-sizing:border-box;margin-inline:auto}
+  .yk-home .yk-home-hero {
+    background:#123f43; border-radius:20px; padding:32px 40px; color:#c4e4de; position:relative;
+    overflow:hidden; margin-block:26px; display:flex; align-items:center; min-height:226px;
+  }
+  .yk-home-hero svg { position:absolute; height:100%; width:46%; right:0; top:0; }
+  .yk-home-hero>div { position:relative; max-width:62%; overflow-wrap:anywhere; }
+  .yk-home .yk-home-hero h2 {font-size:28px;line-height:1.45;color:white;margin:8px 0}
+  .yk-home .yk-home-hero p {color:#c4e4de;font-size:16px}
+  .yk-home-hero button {margin-top:18px;padding:10px 20px;cursor:pointer;border:none;border-radius:10px;background:white;color:#075951}
+  .yk-library-heading {font-size:22px; margin-block:0}
+  .yk-library-heading small {font-size:14px;font-weight:400;color:var(--muted);margin-left:8px}
+  .yk-home .yk-wall {padding:0;gap:20px;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));margin-top:16px}
+  .yk-home .yk-card {border:1px solid var(--line);border-radius:16px;background:white;min-width:0}
+  .yk-home .yk-card:hover {border-color:var(--action);box-shadow:0 6px 18px #07353210}
+  .yk-home .yk-card-new {color:var(--action);font-size:17px;font-weight:600;min-height:160px}
+  .yk-card-new small {font-size:14px;font-weight:400;color:var(--muted)}
+  .yk-home .yk-ring {bottom:8px}
+  .yk-home .yk-card-body {padding:18px}
+  .yk-home .yk-card-body strong {font-size:18px;white-space:normal;overflow-wrap:anywhere}
+  .yk-home .yk-cover-glyph {font-size:22px}
+  .yk-home .yk-card-meta,.yk-home .yk-card-foot {font-size:14px;flex-wrap:wrap;gap:8px}
+  .yk-home .yk-card-del {color:var(--muted)}
+  .v2-shell .yk-conversation-navigation {flex-wrap:wrap;gap:4px;padding:10px 16px 0}
+  .yk-conversation-navigation .v2-btn {background:transparent;border-color:transparent;color:var(--muted);padding:8px 14px}
+  .v2-shell :is(.yk-conversation-grid,.lc-workspace,.mp-page) {font-family:inherit;font-size:16px;line-height:1.75;color:var(--ink)}
+  .v2-shell .mp-page {background:var(--surface)}
+  .v2-shell .mp-page button {font-size:14px}
+  .v2-shell :is(.yk-conversation-pane,.lc-pane) {border:1px solid var(--line);border-radius:16px;box-shadow:none}
+  .yk-conversation-grid .yk-conversation-pane>header {background:white;border-color:var(--line);padding:14px 20px;flex-wrap:wrap}
+  .yk-conversation-pane>header h2,.lc-pane h3 {font-size:18px}
+  .yk-conversation-pane>header select {font:inherit;font-size:14px;max-width:100%}
+  .v2-shell .yk-conversation-pane .yk-conversation-scroll {padding:20px;line-height:1.75;background:white}
+  .v2-shell .yk-conversation-scroll :is(.teacher-bubble,.assistant-bubble) {padding:12px 16px;margin-bottom:18px;border:none;border-radius:14px;background:#f5f8fa}
+  .v2-shell .yk-conversation-scroll .teacher-bubble,.v2-shell .lc-turn.lc-user {background:var(--soft);border-bottom-right-radius:3px}
+  .yk-conversation-result :is(.yk-prep-preview,.yk-conversation-card) {max-width:760px;margin:0 auto 16px;border-color:var(--line);padding:16px;box-sizing:border-box}
+  .yk-conversation-result .yk-prep-preview h3 {font-size:22px}
+  .yk-conversation-pane :is(.yk-conversation-compose,footer) {border-color:var(--line)}
+  .v2-shell .yk-conversation-compose textarea {font-size:16px;border-radius:12px;border:1px solid #b9ccd1;padding:12px}
+  .yk-conversation-compose>div {flex-wrap:wrap}
+  .yk-legal {text-align:center;font-size:13px;line-height:24px;background:var(--surface);flex:none}
+  .yk-legal a {color:var(--muted);text-decoration:none}
+  .yk-legal a:hover {text-decoration:underline}
+}
+@media screen and (max-width:1100px) {
+  .v2-shell .v2-brand {min-width:0;max-width:100%;flex-wrap:wrap}
+  .v2-shell .v2-topbar-actions,.yk-home-top .v2-inline-actions {flex-wrap:wrap}
+  .v2-shell .v2-topbar.v48-topbar {padding:8px 12px !important}
+}
+@media screen and (max-width:700px) {
+  .v2-shell .v48-topbar-course {margin:0;padding:0;border:none;max-width:100%}
+  .v2-shell .v2-brand {gap:6px;width:100%}
+  .v2-shell .v2-brand h1 .v2-title-version {display:none}
+  .v2-shell .v2-brand h1 .yk-build-stamp {font-size:10px}
+  .v2-shell .v2-brand h1 .yk-brand-lockup {width:76px}
+  .v2-shell .v2-brand h1 {flex:1;min-width:0}
+  .v2-shell .v48-topbar-course {width:100%}
+  .v2-shell .v2-topbar.v48-topbar {gap:4px}
+  .v2-shell .yk-conversation-navigation {padding:6px 10px;flex-wrap:nowrap;overflow-x:auto}
+  .v2-shell .yk-conversation-navigation button {white-space:nowrap;flex:none}
+  .v2-shell .yk-prep-workspace {padding:8px}
+  .v2-shell .yk-prep-workspace .yk-conversation-pane {height:60dvh}
+  .v2-shell .v2-brand h1 {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .v2-shell .v2-topbar-actions {gap:6px;align-items:center}
+  .v2-shell .v2-topbar.v48-topbar .v2-btn {font-size:14px;padding:5px 8px}
+  .yk-home .yk-home-hero {padding:22px}
+  .yk-home .yk-home-hero h2 {font-size:23px}
+  .yk-home-hero svg {opacity:.14}
+  .yk-home-hero>div {max-width:100%}
+  .v2-shell .yk-conversation-pane .yk-conversation-scroll {padding:12px}
+  .v2-shell .yk-conversation-navigation .v2-btn {font-size:14px;padding:6px}
+  .v2-shell .yk-home-top .brand h1 {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+}

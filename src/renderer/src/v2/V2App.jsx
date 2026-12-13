@@ -33,6 +33,7 @@ import DesignStage from './DesignStage';
 import MicroVideoStage from './MicroVideoStage';
 import ReportStage from './ReportStage';
 // v4.8 三栏归位（2026-09-06 学校端反馈 4）：外壳五件从本文件抽出，只搬不改逻辑，不新增 IPC
+import CourseWelcome from './shell/CourseWelcome';
 import WorkspaceTopbar, { HomeActions } from './shell/WorkspaceTopbar';
 import StageRail from './shell/StageRail';
 import StageHeader from './shell/StageHeader';
@@ -662,11 +663,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onRebuildClick
         </div>
         <HomeActions onHelp={onHelpClick} onApi={onApiClick} />
       </div>
-      <section className="yk-home-hero">
-        <h2>学校课程建设与更新工作台</h2>
-        <p>{YK_POSITIONING}</p>
-        <p>从资料开始建课，回到已有课程继续制作、审核或更新。</p>
-      </section>
+      <CourseWelcome notebooks={notebooks} onSelect={onSelect} onCreate={onCreateClick} positioning={YK_POSITIONING} />
       <div className="yk-wall">
         <button className="yk-card yk-card-new" onClick={onCreateClick}>
           <span className="plus">＋</span>
@@ -674,7 +671,7 @@ function HomeView({ notebooks, onSelect, onDelete, onCreateClick, onRebuildClick
         </button>
         <button className="yk-card yk-card-new" onClick={onRebuildClick}>
           <span>我要改造一门已有课程</span>
-          <span style={{ fontSize: 11 }}>从已有课或旧课资料开始</span>
+          <small>从已有课或旧课资料开始</small>
         </button>
         {notebooks.map((item) => {
           const p = ykProgress(item);
@@ -4822,6 +4819,7 @@ export default function V2App() {
           </div>
         </div>
       )}
+      {typeof __YUKE_WEB__ !== 'undefined' && __YUKE_WEB__ && <footer className="yk-legal"><a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">吉ICP备2025028127号-2</a></footer>}
     </div>
    </SessionProvider>
   );

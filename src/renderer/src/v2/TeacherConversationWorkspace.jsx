@@ -184,7 +184,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
   const active = useRef(true);
   const chat = useRef(null);
   const grid = useRef(null);
-  const [split,setSplit]=useState(45);
+  const [split,setSplit]=useState(38);
   const prep=phase==='prep';
   function resize(event){
     const box=grid.current.getBoundingClientRect();
