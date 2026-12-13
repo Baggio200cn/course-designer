@@ -89,6 +89,7 @@ async function main() {
 
     await page.locator('summary').filter({hasText: '更多'}).first().click();
     await page.getByRole('button', { name: '模型配置', exact: true }).click();
+    await page.getByRole('tab', { name: '火山引擎', exact: true }).click();
     ok(await page.locator('.v2-modal input').first().getAttribute('type') === 'password', '火山密钥默认隐藏');
     await page.getByRole('tab', { name: 'MoMA', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('moma_model_text')?.value === 'deepseek-v4-pro-fy');
@@ -96,7 +97,7 @@ async function main() {
     ok(await page.getAttribute('#moma_judge_key', 'type') === 'password', '评测密钥独立并默认隐藏');
     ok(await page.inputValue('#moma_model_image') === 'seedream-5.0-lite', '预填文档指定的图片生成模型');
     ok(await page.inputValue('#moma_model_video') === '', '未核实的 Seedance 2.0 Model ID 留空，不预填旧2.5型号');
-    ok((await page.locator('label[for="moma_model_video"]').innerText()).includes('Seedance 2.0'), '视频配置明确标注 Seedance 2.0');
+    ok((await page.locator('label[for="moma_model_video"]').innerText()).includes('视频生成'), '视频配置明确标注用途');
     ok(await page.inputValue('#moma_model_micro_planner') === 'kimi-k3', '微课助手独立配置 Kimi K3 模型');
     await page.fill('#moma_model_judge', 'deepseek-v4-pro-fy');
     await page.getByRole('checkbox',{name:/授权保存或回退/}).check();
@@ -149,7 +150,7 @@ async function main() {
     ok(await page.locator('[data-testid="wb-course-pptRefs"] .wb-dot[data-state="done"]').count() === 0, '2026-09-26 B7：新课课件参考不是绿点（未确认时显示待选）');
     const pptSrc = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/PptStage.jsx'), 'utf8');
     ok(/async function shrinkImageForRef\(file\)/.test(pptSrc) && /REF_IMAGE_MAX_EDGE = 1600/.test(pptSrc) && /const shr = await shrinkImageForRef\(file\);/.test(pptSrc) && (pptSrc.match(/shrinkImageForRef\(file\)/g) || []).length >= 2, '参考图浏览器端先缩到 1600px 再传（课程级 + 页级两处上传都走）');
-    ok(/refsMode === 'only' \? '返回课程继续制作，' : '去下方「多节批量」开跑，'/.test(pptSrc), '完成提示按显示模式指路（课程参考编辑器指向返回课程）');
+    ok(pptSrc.includes('可返回课程制作文字稿，配图时再核对画面与风格') && pptSrc.includes('学校版式参考可选。可直接返回课程'), '已确认和待选参考均能返回课程制作文字稿');
     ok((pptSrc.match(/analyzeReferenceV2\(\{\s*notebookId: selectedNotebookId \|\| pptState\.notebookId/g) || []).length === 2 && /const \[refsTick, setRefsTick\]/.test(pptSrc) && /解读中…\$\{r\._t0/.test(pptSrc), '参考解读：单带课程号（进任务台）+ 条目显示已用秒数');
     const lm = fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/workbench/lesson-matrix.js'), 'utf8');
     ok(/'v2:analyzeReference': '参考解读'/.test(lm) && /'v2:buildMaterialIndex': '素材向量索引'/.test(lm), '任务台：参考解读 / 素材向量索引 有中文标签');
