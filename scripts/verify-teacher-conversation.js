@@ -171,6 +171,15 @@ async function main() {
   assert.equal(n,4);assert.equal(failed.turns.at(-1).status,'failed');
   assert.equal(failed.turns.at(-2).result.materialDraft,body);
   assert(!(await confirm('prep',failed)).success);
+  const guard=require('../src/shared/teaching-preservation');
+  assert.deepEqual(guard.lost('2000分 ÷ 50次 = 40分/次','2000/50=40'),[]);
+  assert.throws(()=>guard.protect('2000÷50=40','2000÷50=20','只改时长'),/遗漏/);
+  guard.protect('2000÷50=40','','删除算式2000÷50=40');
+  let revisions=0;
+  providers.createAiClientByConfig=()=>({chatJson:async()=>++revisions===1?{...full,materialDraft:'仅有练习，2000÷80=25'}:full});
+  const revised=await submit('prep','preserve-lesson-3','只调整实操时间，其他内容保留。\n已确认的理解：调整为25分钟',failed);
+  assert.equal(revisions,2);
+  assert.equal(revised.turns.at(-1).result?.materialDraft,body);
   console.log('PASS empty delivery repair, saved body and skill, replay, bounded failure and previous draft protection');
   console.log('PASS absent template repair, confirm and reload four cards, advice and original');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');

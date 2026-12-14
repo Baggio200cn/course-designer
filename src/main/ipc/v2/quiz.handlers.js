@@ -349,6 +349,7 @@ function register(ipcMain, getDeps) {
       if (!reply) throw Error('助手没有返回有效答复，请重试。');
       if (editing) {
         const updated = service.applyChanges(questions, response.changes);
+        questions.forEach((row,i)=>require('../../../shared/teaching-preservation').protect(row,updated[i],instruction));
         const current = await db.listArtifacts({ notebookId });
         matchQuiz(current, payload);
         const latestLecture = pickLatestLectureByLesson(current, lessonNumber);

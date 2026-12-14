@@ -1,3 +1,4 @@
+import ChatText from '../TeachingText';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from '../ConversationScreenshot';
 import { reviewShot } from '../../../../shared/micro-shot-review';
 import React, { useEffect, useRef, useState } from 'react';
@@ -13,10 +14,6 @@ import ReadingSplit from '../workbench/ReadingSplit';
 function Speaker({teacher}) {
   return teacher ? <b className="mp-teacher">老师您：</b> : <img className="mp-avatar" src={westie} alt="JOJO"/>;
 }
-function ChatText({text}) {
-  return <p>{text.split(/(\*\*[^*\n]+\*\*)/gu).map((part,i)=>part.startsWith('**')&&part.endsWith('**')?<strong key={i}>{part.slice(2,-2)}</strong>:part)}</p>;
-}
-
 export default function MicroPlannerPage({ context, api = window.electronAPI, onSaved, onSelectLesson }) {
   const screenshot = useConversationScreenshot(api);
   const [state, setState] = useState(null), [message, setMessage] = useState('');

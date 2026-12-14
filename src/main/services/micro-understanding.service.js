@@ -110,6 +110,7 @@ async function converse(args, approvalId, reviewNarration) {
     if(!allowed.delete(id+'/'+field) || typeof value!=='string' || !value.trim() || value.length>(field==='prompt'?3000:2000)) throw Error('修改结果与确认范围不符，原稿已保留。');
     const dest=id?next.shots.find(s=>s.id===id):next;
     if(dest[field]!==value.trim()) diff.push({label:(id?'第'+id+'镜':'')+labels[field],before:dest[field],after:value.trim()});
+    require('../../shared/teaching-preservation').protect(dest[field],value,pending.request);
     dest[field]=value.trim();
   }
   if(!diff.length) return replyOnly('核对后，这些内容与当前稿相同。',null);

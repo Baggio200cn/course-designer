@@ -94,6 +94,17 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     assert.equal(await page.evaluate(()=>window.writes),1);
     console.log('PASS approved historical template request dispatches without another understanding round');
     console.log('PASS reload and open original, four templates and supplement');
+    await page.evaluate(()=>sessionStorage.setItem('prepFixture',JSON.stringify({revision:3,stamp:'example',turns:[{
+      id:3,status:'ready',current:true,message:'调整实操',omittedEquations:['2000分÷50次=40'],result:{draft:{},materialDraft:
+        '# 实操课堂\n| 环节 | 教学内容 | 要求 |\n|---|---|---|\n|练习|**圈出分母**<br>2000÷80=25|&#x6838;对<img src=x> |'}
+    }]})));
+    await page.reload();
+    await right.getByRole('heading',{name:'实操课堂'}).waitFor();
+    assert.equal(await right.locator('table td').count(),3);
+    assert.equal(await right.locator('table strong').innerText(),'圈出分母');
+    assert.equal(await right.locator('table img').count(),0);
+    assert(!(await right.locator('table').innerText()).includes('<br>'));
+    await right.getByText('2000分÷50次=40',{exact:true}).waitFor();
     console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

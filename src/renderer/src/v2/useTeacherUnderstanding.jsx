@@ -1,3 +1,4 @@
+import TeachingText from './TeachingText';
 import { focusContext } from '../../../shared/teacher-context.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 
@@ -66,8 +67,8 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
   }
   const canAccept=pending?.key===key && pending.input===input;
   const visible=preview?.key===key ? preview : null;
-  const transcript=<div className="yk-understanding-log" aria-live="polite">{turns.map((t,i)=><p key={i}>
-    <strong>{t.role}　</strong>{t.text}</p>)}</div>;
+  const transcript=<div className="yk-understanding-log" aria-live="polite">{turns.map((t,i)=><div key={i}>
+    <strong>{t.role}　</strong>{t.role==='老师'?t.text:<TeachingText text={t.text}/>}</div>)}</div>;
   const action=canAccept && <button type="button" disabled={working} onClick={accept}>理解正确，更新草稿</button>;
   const progress=working && <p role="status">正在处理本轮要求…</p>;
   const receipt=visible?.receipt;
@@ -79,7 +80,7 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
     <p>本次输出上限 {receipt.outputLimit} tokens。模型窗口容量待核实。</p></details>;
   const panel=<div>{transcript}{contextDetails}{progress}{action}</div>;
   const output=<div className="yk-understanding-output" aria-live="polite">{progress}{visible &&
-    <section><strong>{visible.kind==='edit'?'本轮要求 · 助手理解':'本轮回复'}</strong><p>{visible.text}</p>
+    <section><strong>{visible.kind==='edit'?'本轮要求 · 助手理解':'本轮回复'}</strong><TeachingText text={visible.text}/>
       {canAccept && pending.summary!==visible.text && <p>待采用的要求 · {pending.summary}</p>}{action}{contextDetails}</section>}</div>;
   return {review,panel,transcript,output,contextDetails,working,turns,preview:visible,
     clearPreview:()=>setPreview(null),pendingSummary:pending?.key===key?pending.summary:null,canAccept,accept};
