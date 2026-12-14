@@ -124,7 +124,7 @@ export default function MaterialStage({
 }) {
   const [materials, setMaterials] = useState([]);
   const [preparationStep, setPreparationStep] = useState('add');
-  const [toolsOpen, setToolsOpen] = useState(false);
+
   const [preparationGoal, setPreparationGoal] = useState(null);
   const [webIntakeOpen, setWebIntakeOpen] = useState(false);
   const [previewMaterialId, setPreviewMaterialId] = useState(null);
@@ -361,7 +361,7 @@ export default function MaterialStage({
       }
       const autoN = fresh.filter((x) => x.autoTagged).length;
       const lines = [];
-      if (fresh.length) lines.push(`✅ 已放入素材池 ${fresh.length} 份（其中 ${autoN} 份已自动打好用途标签，可点击调整）`);
+      if (fresh.length) lines.push(`✅ 已放入素材池 ${fresh.length} 份（其中 ${autoN} 份已有用途建议，可与助手核对）`);
       if (updated.length) lines.push(`🔄 ${updated.length} 份同名素材内容有变化，已替换为新版：${updated.map((x) => x.fileName).slice(0, 3).join('、')}${updated.length > 3 ? ' …' : ''}`);
       if (updated.length) lines.push('   ⚠ 此前基于旧版素材生成的产物不会自动更新——需要的话到对应环节重新生成');
       if (dupN) lines.push(`○ ${dupN} 份和池里已有的内容相同，跳过`);
@@ -426,7 +426,7 @@ export default function MaterialStage({
         uploadedAt: new Date().toISOString(),
       };
       if (!(await persistMaterials([...materials, item]))) return;
-      setIngestTip(`✅ 已抓取入池：「${name}」（${text.length.toLocaleString()} 字）——记得在下方给它点上用途标签`);
+      setIngestTip(`✅ 已抓取入池：「${name}」（${text.length.toLocaleString()} 字）——请与助手核对用途`);
     } catch (e) {
       setIngestTip(`⚠ 链接抓取异常：${e?.message || e}`);
     } finally { setUploading(false); }
@@ -630,31 +630,7 @@ export default function MaterialStage({
     setBasisRefreshKey(value => value + 1);
   };
 
-  const teacherConversation = conversation ? <div className="yk-conversation-shell">
-    <TeacherConversationWorkspace key={selectedNotebookId + ':prep'} api={api} notebookId={selectedNotebookId} phase="prep" materials={materials} onConfirmed={refreshAfterUnderstanding}
-      attachmentRevision={materialSession.current?.fingerprint} onNext={onOpenBlueprint}
-      attachment={<div className="yk-conversation-attachment">
-        <label className="v2-btn">添加资料<input type="file" multiple onChange={onPick} disabled={uploading} /></label>
-        {ingestTip && <small role="status">{ingestTip}</small>}
-      </div>} />
-  </div> : null;
-
-  return (
-    // 方案A（老师拍板）：整个备课空间页面都是投放区——文件/文件夹丢到**任何位置**都进素材池，
-    // 课程库上会盖灰罩提示"成品区不收上传"。误投从机制上不可能发生。
-    <section
-      className="v2-stage-layout" style={{ display: 'block' }}
-      onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
-    >
-      <style>{'.v2-stage-layout [hidden]{display:none!important}'}</style>
-      {sourceFocus && <MaterialOriginalDialog material={materials.find(material => String(material.id) === String(sourceFocus.materialId))}
-          citation={sourceFocus} api={api} notebookId={selectedNotebookId} onClose={() => setSourceFocus(null)} />}
-      {teacherConversation}
-      <details className="yk-conversation-legacy-tools" open={conversation ? toolsOpen : true}
-        onToggle={event => { if (conversation) setToolsOpen(event.currentTarget.open); }}>
-      <summary hidden={!conversation}>资料清单与原文核对</summary>
-      {/* v4.8（老师建议）：右栏课程库下沉到中栏下方，只突出中栏——容器由横排改纵排 */}
-      {(!conversation || toolsOpen) && <div className="v48-below">
+  const renderTools=()=>(<div className="v48-below">
       <div
         className="v2-stage-center"
         style={{
@@ -672,6 +648,7 @@ export default function MaterialStage({
         ) : null}
 
         <div className="v2-panel">
+{!conversation && <>
           <div className="v2-panel-head"><h3>备课资料</h3>{(!understandingSupported || !['classify', 'adopt'].includes(preparationStep)) && <AssistantStatusAvatar stage="material" status={assistantStatus} />}</div>
           <p>{understandingSupported ? '把资料交给备课助手。助手负责读懂、归类和课次配对，你只需核对证据、决定少数不明确的地方，再采用。' : '把资料放进来，核对它的用途，再确认课程依据。资料更新后，查看哪些成果需要复核。'}</p>
           <nav className="yk-material-steps" aria-label="备课资料步骤" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -682,10 +659,11 @@ export default function MaterialStage({
             ))}
           </nav>
           <p role="status" className="v2-hint">{materials.length} 份资料 · {understandingSupported ? '原文保留，由助手整理后再采用' : confirmed ? '课程依据已确认' : '课程依据待确认'}{saveFailed ? ' · 有资料尚未保存' : ''}</p>
-          {typeof api?.getMaterialIntakeAuditV2 === 'function' && <MaterialIntakeAuditConversation notebookId={selectedNotebookId} api={api}
+</>}
+          {(!conversation || preparationStep==='add') && typeof api?.getMaterialIntakeAuditV2 === 'function' && <MaterialIntakeAuditConversation notebookId={selectedNotebookId} api={api}
             fingerprint={materialSession.current?.fingerprint} settled={!uploading && !saveFailed && !materialSession.current?.pending}
             onChanged={refreshAfterUnderstanding} onOpenMaterial={citation => setSourceFocus(citation)}>
-            {materials.length > 0 && typeof api?.saveCourseContextV2 === 'function' &&
+            {!conversation && materials.length > 0 && typeof api?.saveCourseContextV2 === 'function' &&
               <PreparationHandoffPanel key={selectedNotebookId + ":" + (artifactId || "")} api={api} notebookId={selectedNotebookId} initial={confirmed ? context?.preparationHandoff : null}
                 fingerprint={materialSession.current?.fingerprint} onChanged={refreshAfterUnderstanding} onOpenBlueprint={onOpenBlueprint}
                 disabled={uploading || saveFailed || Boolean(materialSession.current?.pending)} />}
@@ -693,15 +671,16 @@ export default function MaterialStage({
 
         </div>
 
-        {understandingSupported && <div hidden={!['classify', 'adopt'].includes(preparationStep)}>
+        {understandingSupported && (!conversation || preparationStep==='improve') && <div hidden={conversation ? preparationStep !== 'improve' : !['classify', 'adopt'].includes(preparationStep)}>
           {typeof api?.planMaterialImprovementV2 === 'function' && <>
-            <div role="group" aria-label="这次备课想做什么" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
+            <div hidden={conversation} role="group" aria-label="这次备课想做什么" style={{ display: 'flex', gap: 8, margin: '12px 0' }}>
               <button className={`v2-btn ${preparationGoal === 'improve' ? 'v2-btn-primary' : ''}`} onClick={() => setPreparationGoal('improve')}>把讲稿讲明白</button>
-              <button className={`v2-btn ${preparationGoal !== 'improve' ? 'v2-btn-primary' : ''}`} onClick={() => setPreparationGoal('organize')}>整理资料与用途</button>
+{!conversation && <>              <button className={`v2-btn ${preparationGoal !== 'improve' ? 'v2-btn-primary' : ''}`} onClick={() => setPreparationGoal('organize')}>整理资料与用途</button></>}
             </div>
             <div hidden={preparationGoal !== 'improve'}><MaterialImprovementPanel notebookId={selectedNotebookId} api={api} materials={materials}
               fingerprint={materialSession.current?.fingerprint} onOpenMaterial={citation => setSourceFocus(citation)} disabled={saveFailed || uploading || Boolean(materialSession.current?.pending)} /></div>
           </>}
+{!conversation && <>
           <div hidden={typeof api?.planMaterialImprovementV2 === 'function' && preparationGoal === 'improve'}>
           <MaterialUnderstandingPanel notebookId={selectedNotebookId} api={api} materials={materials}
             materialFingerprint={materialSession.current?.fingerprint} preparationStep={preparationStep}
@@ -710,8 +689,10 @@ export default function MaterialStage({
             onReview={() => setPreparationStep('adopt')} onAdopted={refreshAfterUnderstanding}
             onViewImpact={() => setPreparationStep('impact')} />
           </div>
+</>}
         </div>}
 
+{!conversation && <>
         <div hidden={preparationStep !== 'adopt'}>
         <details className="v2-panel"><summary>高级：核对课程骨架</summary>
         {/* 上传 */}
@@ -824,10 +805,11 @@ export default function MaterialStage({
         ) : null}
 
         </div>
+</>}
         <div hidden={!['add', 'classify'].includes(preparationStep)}>
         <div className="v2-panel">
           <div className="v2-panel-head">
-            <h3>{preparationStep === 'add' ? '放入课程资料' : understandingSupported ? '原始资料清单' : '核对每份资料的用途'}</h3>
+            <h3>{conversation ? "文件管理" : preparationStep === 'add' ? '放入课程资料' : understandingSupported ? '原始资料清单' : '核对每份资料的用途'}</h3>
             <span className="v2-hint">{materials.length ? `已有 ${materials.length} 份 · 共 ${totalChars} 字` : '把文件或整个文件夹拖到页面任意位置即可'}</span>
           </div>
           {/* 2026-08-07：不设 accept。老师原话「既然上传文件可以兼容所有，为什么上传时
@@ -870,10 +852,11 @@ export default function MaterialStage({
             <button className="v2-btn" disabled={recovering || uploading} onClick={() => recoverMaterials(true)}>重新载入服务器素材</button>
           </div>}
 
-          {preparationStep === 'add' && <p>已放入 {materials.length} 份资料。{understandingSupported ? '下一步请助手阅读和配对；你不需要先逐份填写用途。' : '系统读取和保存后，请继续核对用途；上传不等于已采用为教学依据。'}</p>}
+          {!conversation && preparationStep === 'add' && <p>已放入 {materials.length} 份资料。{understandingSupported ? '下一步请助手阅读和配对；你不需要先逐份填写用途。' : '系统读取和保存后，请继续核对用途；上传不等于已采用为教学依据。'}</p>}
           <div hidden={preparationStep !== 'classify'}>
           <details open={!understandingSupported}>
-          <summary>{understandingSupported ? '按需查看原文，或手动调整资料用途' : '核对每份资料的用途'}</summary>
+          <summary>{conversation?"文件详情与来源":understandingSupported ? "按需查看原文，或手动调整资料用途" : "核对每份资料的用途"}</summary>
+{!conversation && <>
           <div hidden={understandingSupported}>
           <p>先用课标定教学范围，再用教材讲知识，用案例帮助理解；样式参考只影响表现形式。用途可多选，资料正文保持原样。</p>
           <section aria-label="备课资料助手" style={{ padding: 16, border: '1px solid #D1D5DB', borderRadius: 12, marginBottom: 16 }}>
@@ -894,6 +877,7 @@ export default function MaterialStage({
             </div>}
           </section>
           </div>
+</>}
           {materials.length > 0 && (
             <ul style={{ margin: '10px 0 0', padding: 0, listStyle: 'none' }}>
               {materials.map((m) => (
@@ -902,10 +886,12 @@ export default function MaterialStage({
                       全局 .v2-panel select { width:100% } 把类型下拉撑满整行，文件名被 flex
                       压到 0 宽（与"整列压塌"同类病）。文件名提为行首主体，下拉限定宽。 */}
                   <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+{!conversation && <>
                     <input type="checkbox" style={{ width: 18, flex: '0 0 18px', margin: 0 }} aria-label={`选择${m.fileName}归类`} checked={selectedClassificationIds.includes(m.id)} onChange={e => {
                       const next = e.target.checked ? [...selectedClassificationIds, m.id] : selectedClassificationIds.filter(id => id !== m.id);
                       setClassificationIds(next); setClassificationDraft(null);
                     }} />
+</>}
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: '#1E293B' }} title={m.fileName}>
                       📄 {m.fileName}
                     </span>
@@ -924,6 +910,7 @@ export default function MaterialStage({
                   {previewMaterialId === m.id && <pre aria-label={`${m.fileName}原文`} style={{ maxHeight: 260, overflow: 'auto', whiteSpace: 'pre-wrap', background: '#F8FAFC', padding: 12 }}>{m.text || '这份资料未取得可读正文，请补充可读取的文件。'}</pre>}
                   {m.materialIntakeReview?.excluded && <p role="status" style={{ color: '#7C4A16' }}>已按你的决定暂时排除，不用于后续生成；原件仍保留，可在上方备课助手中恢复。</p>}
                   {m.webProvenance && <p style={{ color: '#475569' }}>网页来源：{m.webProvenance.sourceNature === 'primary' ? '原始发布' : '转载／译文'} · 课程：{m.webProvenance.course?.name || courseName} · {m.lessonScope?.length ? `第${m.lessonScope.join('、')}节` : '整课背景'} · 主题：{m.courseTags?.join('、') || '未指定'} · {m.webProvenance.sourceAcquisition === 'teacher-provided-snapshot' ? '老师提供快照，网页未读取，完整性未知 · ' : ''}统计未核验 · 版本{m.webProvenance.version}<br /><a href={m.webProvenance.sourceUrl} target="_blank" rel="noreferrer">查看来源页面</a>{m.webProvenance.officialOriginalUrl && <> · <a href={m.webProvenance.officialOriginalUrl} target="_blank" rel="noreferrer">官方原文链接</a></>}</p>}
+{!conversation && <>
                   {/* 用途标签：决定后面哪几个环节会检索这份素材。可多选。
                       没勾的会按 kind / 文件名自动推导；推不出就留空并列进"待补标"——
                       宁可让老师补，也不乱标（乱标会把无关素材注进讲稿，违反可溯源） */}
@@ -957,6 +944,7 @@ export default function MaterialStage({
                       <span style={{ fontSize: 11, color: '#B45309' }}>未标注 · 系统会按文件名/类型自动推导</span>
                     ) : null}
                   </div>
+</>}
                 </li>
               ))}
             </ul>
@@ -965,11 +953,14 @@ export default function MaterialStage({
           </div>
         </div>
 
+{!conversation && <>
         <div className="v2-panel" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {preparationStep === 'add' && <button className="v2-btn v2-btn-primary" onClick={() => setPreparationStep('classify')}>{understandingSupported ? '下一步：请助手理解资料' : '下一步：核对用途'}</button>}
           {preparationStep === 'classify' && !understandingSupported && <button className="v2-btn v2-btn-primary" onClick={() => setPreparationStep('adopt')}>下一步：确认课程依据</button>}
         </div>
+</>}
         </div>
+{!conversation && <>
         <div hidden={preparationStep !== 'adopt'}>
         <details open={!understandingSupported}>
         <summary>{understandingSupported ? '课程基本信息、术语与教学框架（按需补充）' : '课程基本信息与依据'}</summary>
@@ -1146,7 +1137,8 @@ export default function MaterialStage({
       {confirmed && <button className="v2-btn v2-btn-primary" onClick={onContextConfirmed}>进入教学进度表</button>}
       </details>
       </div>
-      <div hidden={preparationStep !== 'impact'}>
+</>}
+      {(!conversation || preparationStep==='impact') && <div hidden={preparationStep !== 'impact'}>
         <CourseBasisPanel key={selectedNotebookId} notebookId={selectedNotebookId} api={api} refreshKey={basisRefreshKey} onOpenAffected={onOpenAffected} />
         <div className="v2-panel">
           <h3>找回资料历史版本</h3>
@@ -1159,19 +1151,41 @@ export default function MaterialStage({
             <button className="v2-btn" disabled={loadingVersions || saveFailed} onClick={() => restoreMaterialVersion(record)}>恢复此版本为当前资料</button>
           </details>)}
         </div>
-      </div>
+      </div>}
       </div>
       {/* 右栏：课程库"档案柜"——各阶段确认的成品自动落进来，按磁盘实况陈列 */}
-      <div className="v48-below-side" hidden={preparationStep !== 'impact'}>
+      {(!conversation || preparationStep==='impact') && <div className="v48-below-side" hidden={preparationStep !== 'impact'}>
         <CourseLibraryShelf
           api={api}
           selectedNotebookId={selectedNotebookId}
           dragging={dragging}
           onImportToPool={(m) => persistMaterials([...materials, m])}
         />
-      </div>
       </div>}
-      </details>
+      </div>);
+  const teacherConversation = conversation ? <div className="yk-conversation-shell">
+    <TeacherConversationWorkspace key={selectedNotebookId + ':prep'} api={api} notebookId={selectedNotebookId} phase="prep" materials={materials}
+      taskPanel={renderTools} onTask={step=>{setPreparationStep(step);setPreparationGoal(step==='improve'?'improve':null);}}
+      canImprove={understandingSupported && typeof api?.planMaterialImprovementV2==='function'} onConfirmed={refreshAfterUnderstanding}
+      attachmentRevision={materialSession.current?.fingerprint} onNext={onOpenBlueprint}
+      attachment={<div className="yk-conversation-attachment">
+        <label className="v2-btn">添加资料<input type="file" multiple onChange={onPick} disabled={uploading} /></label>
+        {ingestTip && <small role="status">{ingestTip}</small>}
+      </div>} />
+  </div> : null;
+
+  return (
+    // 方案A（老师拍板）：整个备课空间页面都是投放区——文件/文件夹丢到**任何位置**都进素材池，
+    // 课程库上会盖灰罩提示"成品区不收上传"。误投从机制上不可能发生。
+    <section
+      className="v2-stage-layout" style={{ display: 'block' }}
+      onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}
+    >
+      <style>{'.v2-stage-layout [hidden]{display:none!important}'}</style>
+      {sourceFocus && <MaterialOriginalDialog material={materials.find(material => String(material.id) === String(sourceFocus.materialId))}
+          citation={sourceFocus} api={api} notebookId={selectedNotebookId} onClose={() => setSourceFocus(null)} />}
+      {teacherConversation}
+      {!conversation && renderTools()}
     </section>
   );
 }

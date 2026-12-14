@@ -3,6 +3,9 @@ const fs = require('node:fs'), path = require('node:path');
 const provider = require('../../src/main/api/provider-config');
 provider.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
   const input = JSON.parse(userPrompt);
+  if (input.teacher && input.evidence) return {reply:'请核对备课稿',materialDraft:'练习核对原文并填写验收记录。',
+    draft:{audience:'测试班客户经理',goal:'核对原文并填写验收记录。',boundaries:'仅用已上传的合成教学材料。',totalHours:1,hoursPerSession:1,minutesPerHour:45},
+    purposeSuggestions:input.evidence.map(row=>({id:row.id,purposes:['content'],reason:'依据合成原文'}))};
   if (Array.isArray(input.fragments)) return { summary: '已读取素材。',
     refs: [{ n: input.fragments[0].n, quote: input.fragments[0].text.slice(0, 60) }] };
   fs.appendFileSync(path.join(process.env.YUKE_DATA_ROOT, 'intake-mock-calls.jsonl'), JSON.stringify({ phase: input.phase || 'audit' }) + '\n');

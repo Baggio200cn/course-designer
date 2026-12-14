@@ -10,6 +10,7 @@ const { invokeHandler } = require('../ipc/_invoke');
 const screenshot = require('./conversation-screenshot.service');
 const { evidenceKind } = require('../../shared/blueprint-evidence');
 const TYPE = 'teacher_conversation_turn';
+const purposes=require('./preparation-purpose.service');
 const phaseInfo = { prep: { stage: 'material', name: '备课' }, blueprint: { stage: 'schedule', name: '课程蓝图' } };
 const toolkits = {
   prep: new Set(['prep.discuss', 'prep.confirm']),
@@ -43,9 +44,12 @@ async function context(db, id, phase) {
 function present(c, phase) {
   const confirmed = phase === 'prep' ? c.prep : c.schedule?.confirmed && !c.schedule.dirty ? c.schedule : null;
   const history = c.turns.slice(-30);
+  const handoff=c.prep?.content?.preparationHandoff;
+  const missingBasis=handoff && !handoff.plan && !(c.notebook.courseMaterials||[]).some(purposes.usable);
   return {
+    purposeReview:phase==='prep'?purposes.inspect(c):null,
     phase, revision: c.turns.at(-1)?.id || null, stamp: c.stamp,
-    prepReady: Boolean(c.prep && (!c.prep.content?.preparationHandoff || c.prep.content.preparationHandoff.fingerprint === c.basis)),
+    prepReady: Boolean(!missingBasis && c.prep && (!c.prep.content?.preparationHandoff || c.prep.content.preparationHandoff.fingerprint === c.basis)),
     confirmed: confirmed ? { id: confirmed.id, content: confirmed.content, version: version(confirmed) } : null,
     turns: history.map(({ id, content, metadata }) => ({
       id, key: content.key, message: content.message, screenshotText: content.screenshotText || null, status: content.status,
@@ -332,6 +336,7 @@ async function preparation(c, message, previous, dependencies) {
       'current 是当前草稿。relatedEarlierRequests 用于提示相关的早期要求，和当前草稿或本轮要求冲突时，以较新的决定为准。',
       '只返回 JSON，字段为 reply、draft、points、questions，以及本轮交付正文 materialDraft。reply简短说明本轮进展。draft 可以在老师明确要求时更改 audience、goal、boundaries、totalHours、minutesPerHour、hoursPerSession。没有依据的课时不猜，漏填仍待确认。hoursPerSession 为 0 表示老师把分节交给蓝图助手。',
     'points 每条必须包含 title、sourceNumber，格式示例 {"title":"区分日期角色","sourceNumber":1}。sourceNumber 复制 evidence 内对应片段的数字。知识点引用只采用用途含 content 的材料。未分类上传原文可用于本轮讨论、算例和教学要求草稿，注明文件名和模拟性质，不能作为正式教材。questions 最多两条，只问仍影响交接的决定。',
+    '结合教学目标和 evidence 摘录，给未标用途的每份资料提出用途建议。额外返回 purposeSuggestions 数组，每项 {id,purposes,reason}，id 原样使用 evidence.id，reason 一句话引用具体内容说明教学价值。purposes 可多选 content（可支撑教学的知识正文或计算数据）、example（案例）、boundary（教学边界）、style（样式）、outcome（成效）。合成案例不能作为真实业绩证据。不能确定时留空并说清疑点。只提建议，由教师决定。',
     '老师要求大纲、课时分配或其他具体内容时，必须在 materialDraft 写出本轮实际交付，按课次提炼所问部分，不复述整段目标。数字注明来源和计算式，建议与已有安排分开。若教师明确要求补一个课堂练习，可返回 exercise，含 title、text、sourceNumber。练习只作为候选，沿用真实依据，不编造学校要求、新闻数字或来源链接，不声称样本已经全量审核。',
     ].join('\n'),
     userPrompt: JSON.stringify({ current: base, teacher: message, screenshotObservation: screenshotText,
@@ -360,7 +365,10 @@ async function preparation(c, message, previous, dependencies) {
   const source = citeOf(exercise);
   const exerciseTitle = clean(exercise?.title, 140), exerciseText = clean(exercise?.text, 2600);
   const candidate = exerciseTitle && exerciseText && source ? { title: exerciseTitle, text: exerciseText, source } : null;
-  return { reply, materialDraft: clean(response?.materialDraft, 5000) || '', draft: prepFields(response.draft, base), points: points.length ? points : previous?.points || [],
+  const purposeSuggestions=(Array.isArray(response.purposeSuggestions)?response.purposeSuggestions:[])
+    .filter(x=>x && Array.isArray(x.purposes)&&evidence.some(e=>e.id===String(x.id)&&!e.purposes.length))
+    .slice(0,28).map(x=>({id:String(x.id),purposes:x.purposes.slice(0,5),reason:clean(x.reason,200)}));
+  return { reply, purposeSuggestions, materialDraft: clean(response?.materialDraft, 5000) || '', draft: prepFields(response.draft, base), points: points.length ? points : previous?.points || [],
     candidate: !Object.hasOwn(response, 'exercise') ? previous?.candidate || null : candidate,
     sources: evidence.map(({ passages, ...source }) => source),
     questions: (Array.isArray(response.questions) ? response.questions : []).slice(0, 2).map(item => clean(item, 200)).filter(Boolean),
@@ -552,17 +560,39 @@ async function confirm(db, payload) {
   const { id, phase } = scope(payload);
   return withNotebookLock(db, id, async () => {
     const c = await context(db, id, phase);
-    const item = c.turns.at(-1);
-    if (item?.content.confirmedId && item.id === Number(payload.turnId)) return present(c, phase);
+    let item = c.turns.at(-1);
+    const review=phase==='prep' && purposes.inspect(c);
+    const decision=phase==='prep' && payload.purposeDecision;
+    const renew=decision && review?.canRevise;
+    if (!renew && item?.content.confirmedId && item.id === Number(payload.turnId)) return present(c, phase);
     if (!item || item.id !== Number(payload.turnId) || item.content.status !== 'ready' ||
-      item.content.stamp !== c.stamp || payload.expectedStamp !== c.stamp) fail('CONVERSATION_CHANGED', '请刷新后核对并确认最新交付稿。');
+      (!renew && item.content.stamp !== c.stamp) || payload.expectedStamp !== c.stamp) fail('CONVERSATION_CHANGED', '请刷新后核对并确认最新交付稿。');
     if (phase==='prep' && missingDelivery(item.content.message,item.content.result).length)
       fail('INCOMPLETE_DELIVERY','备课内容尚未完整保存，请先按原要求补生成。');
+    if(review && !decision && (!review.ready || review.rows.some(row=>!row.tags.length)))
+      fail('PURPOSE_REQUIRED','请先在备课对话中核对资料用途。');
+    if(decision){
+      if(renew && !review.renew && JSON.stringify(decision.rows)===JSON.stringify(review.rows.map(({id,tags})=>({id,purposes:tags}))))return present(c,phase);
+      const next=purposes.apply(c,decision,review);
+      if(fingerprint(next)!==c.basis) c.basis=(await replace(db,id,next,c.basis)).fingerprint;
+      c.notebook={...c.notebook,courseMaterials:next};
+      if(renew){
+        const old=item;
+        item=await db.createArtifact({notebookId:id,stage:'material',type:TYPE,status:'draft',title:'确认资料用途',
+          content:{key:require('node:crypto').randomUUID(),phase,status:'ready',stamp:c.stamp,startedAt:new Date().toISOString(),
+            message:'确认资料用途，保留已确认的备课正文。',result:{...old.content.result,reply:'已保留原备课正文，更新资料用途和交接版本。'}},
+          metadata:{priorTurn:old.id}});
+      }
+      item={...item,content:{...item.content,purposeDecision:decision.rows.map(({id,purposes})=>({id,purposes}))}};
+    }
     const name = phase === 'prep' ? 'prep.confirm' : 'blueprint.confirm';
     const execute = tool(phase, name);
-    const confirmedId = await execute(c, item, id, { db, adoptExercise: payload.adoptExercise === true,
+    const confirmedId = await execute(c, item, id, { db, adoptExercise: renew ? !!c.prep.content.preparationHandoff.exercise : payload.adoptExercise === true,
       supplementIds: new Set(Array.isArray(payload.supplementIds) ? payload.supplementIds : []) });
     const target=await db.getArtifactById(confirmedId);
+    if(decision && (!target?.confirmed || (item.content.result.materialDraft && target.content?.preparationHandoff?.materialDraft!==item.content.result.materialDraft.trim()) ||
+        target.content?.preparationHandoff?.fingerprint!==fingerprint((await db.getNotebookById(id)).courseMaterials)))
+      fail('DELIVERY_READBACK','交接正文或资料版本未通过回读，请刷新核对。');
     const handoff={courseId:id,stage:phase,targetId:confirmedId,targetVersion:version(target),
       sourceTurn:item.id,upstream:phase==='blueprint' && c.prep ? {id:c.prep.id,version:version(c.prep)} : null,
       nextStage:phase==='prep'?'blueprint':'design',approval:'confirmed'};

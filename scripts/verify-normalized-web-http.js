@@ -43,7 +43,8 @@ async function main() {
     const course = page.getByRole('button', { name: /网页标准化教师验收/ }), back = page.getByRole('button', { name: /我的课程/ });
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.getByRole('button', { name: '🔗 上传链接', exact: true }).click();
     await page.getByLabel('网页链接', { exact: true }).fill('https://example.com/translation');
     await page.getByText('补充原文、课程主题和适用课次（可选）', { exact: true }).click();
@@ -70,11 +71,14 @@ async function main() {
     const forbidden = await waitResult(await ipc('v2:normalizeWebMaterial', { notebookId, url: 'http://169.254.169.254/' }, a), a);
     assert.equal(forbidden.code, 'BAD_URL');
     await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
-    await page.getByRole('button', { name: '2 助手理解', exact: true }).click();
-    await page.getByText('按需查看原文，或手动调整资料用途', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByText('助手能做什么', {exact:true}).click();
+    await page.getByRole('button', { name: '管理文件', exact: true }).click();
+    await page.getByText('文件详情与来源', { exact: true }).click();
     await page.getByText(/网页来源：转载／译文.*网页标准化教师验收.*智能体协作/).waitFor();
-    await page.getByRole('button', { name: '1 放入资料', exact: true }).click();
+    await page.getByText('助手能做什么', {exact:true}).click();
+    await page.getByRole('button', { name: '核查资料来源', exact: true }).click();
     await page.getByRole('button', { name: '🔗 上传链接', exact: true }).click();
     await page.getByLabel('网页链接', { exact: true }).fill('https://example.com/unreachable');
     await page.getByRole('button', { name: '读取并整理这篇文章', exact: true }).click();
@@ -94,7 +98,8 @@ async function main() {
     const snapshotAfter = (await ipc('v2:getCourseContext', { notebookId }, a)).__result.data.materials;
     assert.equal(snapshotAfter.length, 3); assert.equal(snapshotAfter.find(item => item.webProvenance?.sourceAcquisition === 'teacher-provided-snapshot').webProvenance.extraction.networkRead, false);
     await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.getByRole('button', { name: '🔗 上传链接', exact: true }).click();
     await page.getByRole('heading', { name: '普通教师粘贴的公开转载快照', exact: true }).waitFor();
     await page.getByText(/老师提供的正文快照.*系统未读取来源网页，完整性未知/).waitFor();

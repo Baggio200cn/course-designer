@@ -203,6 +203,52 @@ async function main() {
   console.log('PASS requested teacher answer, two repairs, saved readback and blocked incomplete confirmation');
   }
   console.log('PASS empty delivery repair, saved body and skill, replay, bounded failure and previous draft protection');
+  {
+    const service=require('../src/main/services/preparation-purpose.service');
+    const writes=require('../src/main/services/course-material-write.service');
+    const record={id:'original',fileName:'驭课测试-课堂调用记录.txt',kind:'其他',tags:[],text:'课堂合成数据，100次调用总费用2000分，成功80次。另作对照，分别成功50次和0次。失败计费仅作教学假设。'};
+    const draft={audience:'零编程基础教师',goal:'区分两类成本',boundaries:'不讲编程',totalHours:1,minutesPerHour:45,hoursPerSession:1};
+    const materialDraft='导入5分钟，讲解10分钟，实操25分钟，验收5分钟。2000分÷80次=25分/次，2000分÷50次=40分/次，零成功不可计算。';
+    const result={draft,materialDraft,points:[],reply:'教学安排',purposeSuggestions:[{id:'original',purposes:['content','example'],reason:'有课堂合成数据供学员复算'}]};
+    for(const old of [false,true]){
+      const nb=await db.createNotebook({name:'对话确认资料用途',courseMaterials:[record]});
+      const req={phase:'prep',notebookId:nb.id};
+      const {stamp}=await boundary.read(db,req);
+      const ctx=old && await db.createArtifact({...req,type:'course_context',stage:'material',title:'已确认历史稿',status:'confirmed',
+        content:{preparationHandoff:{...draft,sources:[{id:'original',tags:[]}],fingerprint:writes.fingerprint([record])}}});
+      if(old) await db.updateArtifact(ctx.id,{confirmed:true});
+      const turn=await db.createArtifact({...req,type:'teacher_conversation_turn',stage:'material',title:'助手起稿',status:'draft',
+        content:{phase:'prep',key:'usage',message:'安排实操',status:'ready',startedAt:new Date().toISOString(),stamp,result,confirmedId:old?ctx.id:null},
+        metadata:old?{confirmation:{handoff:{targetVersion:require('../src/main/services/artifact-revision.service').version(await db.getArtifactById(ctx.id))}}}:{}});
+      if(old) await writes.replace(db,nb.id,[{...record,tags:['content']}],writes.fingerprint([record]));
+      const view=await boundary.read(db,req);
+      const review=view.purposeReview;
+      assert.equal(review.renew,old);
+      assert.equal(review.rows[0].canTeach,true);
+      const approve={...req,turnId:turn.id,expectedStamp:view.stamp};
+      if(!old) await assert.rejects(boundary.confirm(db,approve),{code:'PURPOSE_REQUIRED'});
+      const decision={basis:review.basis,scheduleFingerprint:review.scheduleFingerprint,rows:review.rows};
+      await assert.rejects(boundary.confirm(db,{...approve,purposeDecision:{...decision,basis:'stale'}}),/资料已更新/);
+      await assert.rejects(boundary.confirm(db,{...approve,purposeDecision:{...decision,rows:[{id:'original',purposes:['style']}]}}),/文字资料/);
+      const saved=await boundary.confirm(db,{...approve,purposeDecision:decision});
+      assert(saved.prepReady);
+      assert.equal(saved.confirmed.content.preparationHandoff.materialDraft,materialDraft);
+      if(old) assert.notEqual(saved.confirmed.id,ctx.id);
+      assert.equal((await boundary.read(db,req)).purposeReview.renew,false);
+      assert.equal((await boundary.read(db,{...req,phase:'blueprint'})).prepReady,true);
+      const m=(await db.getNotebookById(nb.id)).courseMaterials[0];
+      assert(service.usable(m));
+      for(const stage of ['blueprint','design','ppt','lecture','quiz','homework','video','report']){
+        const {records}=await require('../src/main/services/confirmed-handoff.service').readHandoff(db,await db.getNotebookById(nb.id),{notebookId:nb.id,lessonNumber:1,stage},'用途和实操','');
+        assert.match(records[0].excerpt,/课堂调用记录/,stage);
+        assert.match(records[0].excerpt,/讲内容/,stage);
+        assert.match(records[0].excerpt,/40分/,stage);
+      }
+      assert(!service.usable({...m,materialIntakeReview:{excluded:true}}));
+      assert(!service.usable({...m,webProvenance:{classification:'industry-context'}}));
+    }
+    console.log('PASS teacher-approved uses, stale and background rejection, renewal retains signed lesson and equations');
+  }
   console.log('PASS absent template repair, confirm and reload four cards, advice and original');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }

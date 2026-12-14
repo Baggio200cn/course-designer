@@ -43,7 +43,7 @@ function materialPlan(notebook, artifacts, lessonNumber) {
       const ambiguous=all.filter(other=>other!==m&&names(other).some(n=>refs.includes(n))).length>0;
       const heading=String(m.text).match(/^#\s*第\s*(\d+)\s*[课节讲]/m);
       const reason=ambiguous?'同名依赖不唯一':!eligible(m)?'用途不匹配（仅风格参考或未标记内容用途）':heading&&Number(heading[1])!==Number(lessonNumber)?'依赖为其他课次正文，需核对跨课使用':'';
-      if(reason){warnings.push({source:m.fileName,reference:refs[0],reason,action:'请到“备课资料 → 素材池 → 用途”核对文件：知识正文选“讲内容”，案例选“举例子”，约束选“定边界”；再刷新预审。不得仅为消除提示更改用途。'});continue;}
+      if(reason){warnings.push({source:m.fileName,reference:refs[0],reason,action:'请在备课对话中说明这份资料是知识正文、案例还是边界，核对助手建议后确认交接，再刷新预审。'});continue;}
       selected.add(m);dependencies.push({source:m.fileName,reference:refs[0],reason:'本节已选资料明确引用的共享依赖（文件编号不作为课次）'});added=true;
     }
     if(!added)break;
@@ -93,7 +93,7 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
   if (!ppt || !pages.length) blocking.push('本节还没有课件，请先生成并确认本节课件。');
   else if (!isArtifactConfirmed(ppt) || ppt.dirty) blocking.push('本节课件尚未确认或上游已变，请先审阅并重新确认课件。');
   if (!design || !isArtifactConfirmed(design) || design.dirty) blocking.push('本节教学设计尚未确认或需要复核。');
-  if (!materials.some(m=>library.deriveTags(m).includes('content')) && !supplements.some(a=>a.content.role==='content')) blocking.push('本节缺少“讲内容”素材，请上传教材正文、操作说明或经核对的链接正文，并标记“讲内容”。');
+  if (!materials.some(m=>library.deriveTags(m).includes('content')) && !supplements.some(a=>a.content.role==='content')) blocking.push('本节缺少“讲内容”素材，请在备课对话中与助手确认本节教学正文，或在讲稿中补充并采用知识正文。');
   const outline = pages.map((p, i) => {
     const rawContent = p.keyContent || p.bullets;
     const content = (Array.isArray(rawContent) ? rawContent : rawContent ? [rawContent] : []).map(text).filter(Boolean);
