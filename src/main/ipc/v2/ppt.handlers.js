@@ -1105,44 +1105,52 @@ function register(ipcMain, getDeps) {
         `请按上述指令对该页做精修，输出新版本 JSON。`,
       ].filter(Boolean).join('\n');
 
-      const rawText = await aiClient.chatJson({
-        systemPrompt,
-        userPrompt,
-        temperature: 0.4,
-        maxTokens: 1800,
+      const guard=require('../../../shared/teaching-preservation');
+      const merged=await guard.repair(async feedback=>{
+        const rawText = await aiClient.chatJson({
+          systemPrompt:systemPrompt+feedback,
+          userPrompt,
+          temperature: 0.4,
+          maxTokens: 1800,
+        });
+
+        // 解析 + 合并兜底（缺失字段从原页拷贝）
+        let parsed;
+        try {
+          const cleaned = String(rawText || '')
+            .replace(/^```json\s*/i, '')
+            .replace(/^```\s*/i, '')
+            .replace(/```\s*$/i, '')
+            .trim();
+          const s = cleaned.indexOf('{');
+          const e = cleaned.lastIndexOf('}');
+          parsed = JSON.parse(cleaned.slice(s, e + 1));
+        } catch (parseErr) {
+          guard.rejectEdit('课件页格式不完整');
+        }
+
+        let merged = { ...page, ...parsed, courseTheme, accentColor: courseTheme.accentColor,
+          referenceReceipt: { version: 1, themeSource: courseTheme.sourceName, themeFingerprint: courseTheme.fingerprint,
+            themeRules: { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent },
+            designSection: page.sourceSection || '', status: '待核对', operation: '单页精修',
+            materialSources: sectionExcerpt ? [{ source: '本次讲稿章节截取', index: page.sourceSection, excerpt: sectionExcerpt.slice(0, 1500) }] : [],
+            unmet: ['本次仅以原页面、老师指令及上述讲稿片段精修，未重新检索全部素材；专业正确性待核对'] } };
+        // 2026-10-01 保存白名单补漏后，旧页带着 diagram / 图注 / 合成图进来：重生 prompt 不产出它们，沿用旧值就是「新文字配旧图」——
+        //   diagram 是按旧要点画的（还会被下面的条数检查当成实际条数）、合成图烤着旧文字、图注描述的是旧提示词的图。
+        //   显式置空（前端按字段合并，删键盖不掉内存里的旧值）；AI 自己给了就用 AI 的。与补漏前「这些字段落库即丢」的效果一致。
+        if (!Object.prototype.hasOwnProperty.call(parsed, 'diagram')) merged.diagram = null;
+        // 2026-10-01：diagram 没了，旧流程图配图的「来源=diagram」标记一并作废（导出回到全幅底图 + 要点面板，新要点照样看得见）
+        if (merged.diagram == null && merged.imageSource === 'diagram') merged.imageSource = '';
+        if (!Object.prototype.hasOwnProperty.call(parsed, 'compositeImagePath')) merged.compositeImagePath = '';
+        if (!Object.prototype.hasOwnProperty.call(parsed, 'imageCaption') && String(merged.imagePrompt || '') !== String(page.imagePrompt || '')) merged.imageCaption = '';
+        // 2026-10-01 单页重生同样过「数字与要点条数一致」（与 v2:generatePptPlan 同一份实现）
+        try { merged = require('../../../shared/ppt-count-consistency').fixPagesCountMismatch([merged]).pages[0]; } catch (_) { /* 放行 */ }
+        if(!Object.keys(parsed).some(key=>!['courseTheme','referenceReceipt','accentColor'].includes(key) &&
+          JSON.stringify(merged[key])!==JSON.stringify(page[key]))) guard.rejectEdit('课件页没有实际改动');
+        guard.protect(page,merged,instruction);
+        guard.checkRequest(instruction,merged);
+        return merged;
       });
-
-      // 解析 + 合并兜底（缺失字段从原页拷贝）
-      let parsed;
-      try {
-        const cleaned = String(rawText || '')
-          .replace(/^```json\s*/i, '')
-          .replace(/^```\s*/i, '')
-          .replace(/```\s*$/i, '')
-          .trim();
-        const s = cleaned.indexOf('{');
-        const e = cleaned.lastIndexOf('}');
-        parsed = JSON.parse(cleaned.slice(s, e + 1));
-      } catch (parseErr) {
-        return { success: false, error: `AI 返回的 JSON 解析失败：${parseErr.message}` };
-      }
-
-      let merged = { ...page, ...parsed, courseTheme, accentColor: courseTheme.accentColor,
-        referenceReceipt: { version: 1, themeSource: courseTheme.sourceName, themeFingerprint: courseTheme.fingerprint,
-          themeRules: { layout: courseTheme.layout, density: courseTheme.density, marginPercent: courseTheme.marginPercent },
-          designSection: page.sourceSection || '', status: '待核对', operation: '单页精修',
-          materialSources: sectionExcerpt ? [{ source: '本次讲稿章节截取', index: page.sourceSection, excerpt: sectionExcerpt.slice(0, 1500) }] : [],
-          unmet: ['本次仅以原页面、老师指令及上述讲稿片段精修，未重新检索全部素材；专业正确性待核对'] } };
-      // 2026-10-01 保存白名单补漏后，旧页带着 diagram / 图注 / 合成图进来：重生 prompt 不产出它们，沿用旧值就是「新文字配旧图」——
-      //   diagram 是按旧要点画的（还会被下面的条数检查当成实际条数）、合成图烤着旧文字、图注描述的是旧提示词的图。
-      //   显式置空（前端按字段合并，删键盖不掉内存里的旧值）；AI 自己给了就用 AI 的。与补漏前「这些字段落库即丢」的效果一致。
-      if (!Object.prototype.hasOwnProperty.call(parsed, 'diagram')) merged.diagram = null;
-      // 2026-10-01：diagram 没了，旧流程图配图的「来源=diagram」标记一并作废（导出回到全幅底图 + 要点面板，新要点照样看得见）
-      if (merged.diagram == null && merged.imageSource === 'diagram') merged.imageSource = '';
-      if (!Object.prototype.hasOwnProperty.call(parsed, 'compositeImagePath')) merged.compositeImagePath = '';
-      if (!Object.prototype.hasOwnProperty.call(parsed, 'imageCaption') && String(merged.imagePrompt || '') !== String(page.imagePrompt || '')) merged.imageCaption = '';
-      // 2026-10-01 单页重生同样过「数字与要点条数一致」（与 v2:generatePptPlan 同一份实现）
-      try { merged = require('../../../shared/ppt-count-consistency').fixPagesCountMismatch([merged]).pages[0]; } catch (_) { /* 放行 */ }
       return { success: true, data: { page: merged } };
     } catch (error) {
       console.error('[v2:regeneratePptPage] 异常：', error);

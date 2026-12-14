@@ -381,7 +381,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         {prep && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><TeachingText text={result?.materialDraft || draft.materialDraft}/></section>}
         {prep && current?.omittedEquations?.length>0 && <section className="yk-conversation-card" role="alert">
           <h3>上一稿有以下算式，本稿未找到</h3>
-          <p>请核对是否需要补回教师参考答案。以下仅供对照，未写入本稿。</p>
+          <p>以下算式未写入本稿，仅供对照。</p>
           <ul>{current.omittedEquations.map(eq=><li key={eq}>{eq}</li>)}</ul>
         </section>}
         {earlierBody && result?.materialDraft && earlierBody!==result.materialDraft &&

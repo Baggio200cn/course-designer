@@ -168,7 +168,7 @@ async function main() {
   await submit('prep','repair-lesson-1',request,repaired);
   assert.equal(n,2);
   const failed=await submit('prep','repair-lesson-2',request,repaired);
-  assert.equal(n,4);assert.equal(failed.turns.at(-1).status,'failed');
+  assert.equal(n,5);assert.equal(failed.turns.at(-1).status,'failed');
   assert.equal(failed.turns.at(-2).result.materialDraft,body);
   assert(!(await confirm('prep',failed)).success);
   const guard=require('../src/shared/teaching-preservation');
@@ -180,6 +180,27 @@ async function main() {
   const revised=await submit('prep','preserve-lesson-3','只调整实操时间，其他内容保留。\n已确认的理解：调整为25分钟',failed);
   assert.equal(revisions,2);
   assert.equal(revised.turns.at(-1).result?.materialDraft,body);
+  {
+  const add='请补全之前遗漏的50次成功案例的计算过程和教师参考答案，保留25分钟实操、45分钟总课时、零成功案例和失败调用计费的假设条件，其他内容保持不变。\n已确认的理解：补充教师参考答案';
+  const problem=body+'\n45分钟，实操25分钟。失败调用计费是案例假设。成功50次，请独立计算。';
+  const answer=problem+'\n教师参考答案：2000分÷100次=20分/次，2000分÷50次=40分/次。';
+  assert(guard.prepIssues(add,problem+'\n教师参考答案：2000÷100=20').length);
+  const history=['2000分÷50次=40分/次'];
+  assert(guard.prepIssues(add,problem+'\n教师参考答案：2000÷100=20',history).length);
+  assert.deepEqual(guard.prepIssues(add,answer,history),[]);
+  assert.throws(()=>guard.checkRequest('请新增算例 72÷9=8','请自行计算'),/新增|缺少/);
+  let count=0;
+  providers.createAiClientByConfig=()=>({chatJson:async()=>({...full,materialDraft:++count===3?answer:problem})});
+  const added=await submit('prep','add-answer-4',add,revised);
+  assert.equal(count,3);
+  assert.equal((await read('prep')).turns.at(-1).result?.materialDraft,answer,added.turns.at(-1).error);
+  const bad=await submit('prep','add-answer-5',add,added);
+  assert.equal(count,6);
+  assert.equal(bad.turns.at(-1).status,'failed');
+  assert.equal(bad.turns.at(-2).result.materialDraft,answer);
+  assert(!(await confirm('prep',bad)).success);
+  console.log('PASS requested teacher answer, two repairs, saved readback and blocked incomplete confirmation');
+  }
   console.log('PASS empty delivery repair, saved body and skill, replay, bounded failure and previous draft protection');
   console.log('PASS absent template repair, confirm and reload four cards, advice and original');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');

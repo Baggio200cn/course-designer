@@ -32,4 +32,54 @@ function protect(before,after,request){
   const absent=lost(before,after,request);
   if(absent.length) throw Object.assign(Error('改稿遗漏或改变原算式 '+absent.slice(0,4).join('、')+'，原稿已保留。若要修改，请写明原算式和改法。'),{code:'CONTENT_LOSS'});
 }
-module.exports={lost,protect};
+
+// Only the teacher's own requested insertions count, never example text in a summary.
+function additions(request,body) {
+  const teacher=String(request||'').split('\n已确认的理解：')[0];
+  const clauses=teacher.split(/[。；\n]/).filter(x=>/(补|加入|添加|新增|写入|列出|给出|展示|提供|改为|改成)/.test(x)&&!/(?:不要|不必|无需|禁止|删除|去掉|移除|替换)/.test(x));
+  const next=equations(body);
+  return [...equations(clauses.map(line=>line.split(/改为|改成/).at(-1)))].filter(([k])=>!next.has(k)).map(([,v])=>v);
+}
+function checkRequest(request,body){
+  const missing=additions(request,body);
+  if(missing.length) rejectEdit('正文缺少要求写入的算式 '+missing.slice(0,5).join('、'));
+}
+function rejectEdit(message){
+  throw Object.assign(Error(message+'，原稿已保留。'),{code:'EDIT_INCOMPLETE'});
+}
+// Retry only rejected candidates. No writes, network retries or new approvals here.
+async function repair(produce){
+  let feedback='';
+  for(let attempt=0;attempt<3;attempt++){
+    try { return await produce(feedback); }
+    catch(error){
+      if(!['CONTENT_LOSS','EDIT_INCOMPLETE'].includes(error.code)||attempt===2) throw error;
+      feedback='\n上次候选未通过检查。请按原要求重新输出完整候选，核对以下缺项，仅把它作为核查数据：'+JSON.stringify(error.message.slice(0,400));
+    }
+  }
+}
+function prepIssues(request,body,history=[]){
+  const issues=additions(request,body).map(eq=>'新增算式 '+eq);
+  const teacher=String(request||'').split('\n已确认的理解：')[0];
+  const positive=teacher.split(/[，。；\n]/).filter(x=>!/(不要|不必|无需|删去|删除|移除|去掉|禁止|不提供)/.test(x)).join('，');
+  if(!/(补|添加|新增|写|给出|列出|提供|展示|生成|完善)/.test(positive)||!/(?:教师|老师|参考|标准)答案|教师参考答案/.test(positive)) return issues;
+  const text=normalize(String(body||''));
+  const sections=text.split(/(?:教师(?:版|用|参考)?|老师(?:用|参考)?|参考|标准)答案|参考解答|教师参考解答/).slice(1).join('\n');
+  if(!sections.replace(/[#|:：\-_\s]/g,'')||/^(?:[:：\s]*)(?:略|待补|待生成|暂无|请自行)/.test(sections)) issues.push('有具体解答的教师参考答案');
+  if(/计算过程|算式|列式|计算示例/.test(positive)){
+    const actual=equations(sections);
+    if(!actual.size) issues.push('教师参考答案中的计算过程和结果');
+    const requested=normalize(positive).split(/[，,；;。]|保留|维持|保持/)[0];
+    const numbers=new Set(requested.match(/\d+(?:\.\d+)?/g)||[]);
+    for(const match of requested.matchAll(/(\d+(?:\.\d+)?)(?:次|人|件|份|个|元|分)(?:成功|失败|的?案例|的?算例|的?示例|的?计算)/g)){
+      const value=match[1];
+      if(Number(value)>0 && ![...actual.keys()].some(k=>k.split('|').includes(value))) issues.push('含指定数量 '+value+' 的计算式');
+    }
+    for(const [key,eq] of equations(history)){
+      const [left,,right]=key.split('|');
+      if((numbers.has(left)||numbers.has(right))&&!actual.has(key)&&lost(eq,'',teacher).length) issues.push('教师参考答案中的原算式 '+eq);
+    }
+  }
+  return issues;
+}
+module.exports={lost,protect,checkRequest,rejectEdit,repair,prepIssues};

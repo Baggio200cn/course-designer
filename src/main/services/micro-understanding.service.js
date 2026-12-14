@@ -100,8 +100,20 @@ async function converse(args, approvalId, reviewNarration) {
   if (pending.reviewed) edits=pending.reviewed.map(r=>({id:r.shotId,field:'narration',value:r.text}));
   else {
     await runtime.progress?.({phase:'model',text:'正在按已确认的理解修改草稿'});
-    const response=await json(client,'你是教学视频编辑。按已确认的教师理解逐项返回 JSON {edits:[{id,field,value}]}。每个授权字段恰好一次，value 是完整新文字。全局要求落实至每一处，重点镜头内的首尾状态及动作衔接必须明确。保留教学事实及无关内容。', {...context,request:pending.request,understanding:pending.summary,targets},14000);
-    edits=response.edits;
+    const guard=require('../../shared/teaching-preservation');
+    const accepted=await guard.repair(async feedback=>{
+      const response=await json(client,'你是教学视频编辑。按已确认的教师理解逐项返回 JSON {edits:[{id,field,value}]}。每个授权字段恰好一次，value 是完整新文字。全局要求落实至每一处，重点镜头内的首尾状态及动作衔接必须明确。保留教学事实及无关内容。'+feedback, {...context,request:pending.request,understanding:pending.summary,targets},14000);
+      const entries=response.edits;
+      if(!Array.isArray(entries)||entries.length!==targets.length) guard.rejectEdit('修改稿未覆盖已确认范围');
+      for(const {id,field} of targets){
+        const edit=entries.find(e=>e?.id===id&&e.field===field);
+        if(!edit||typeof edit.value!=='string'||!edit.value.trim()) guard.rejectEdit('修改范围不符，缺少已授权的镜头字段 '+id+'/'+field);
+        guard.protect((id?plan.shots.find(s=>s.id===id):plan)[field],edit.value,pending.request);
+      }
+      guard.checkRequest(pending.request,entries.map(e=>e.value));
+      return entries;
+    });
+    edits=accepted;
   }
   if (!Array.isArray(edits) || edits.length!==targets.length) throw Error('修改稿未覆盖已确认范围，原稿已保留，可再次按此理解修改。');
   const next=structuredClone(plan), diff=[];
