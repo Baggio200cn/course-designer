@@ -28,31 +28,28 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
     lock.current=true;setWorking(true);setPending(null);
     const append=(text,role)=>setTurns(rows=>[...rows.slice(-15),{role,text}]);
     append(instruction,'老师');
+    // Detach the submitted text before waiting for the network.
+    const emptyInput=resetComposer ? resetComposer() : '';
+    if(!resetComposer) setInput(value=>value===input?'':value);
     try {
       const history=turns.slice(-6).map(t=>t.role+'：'+t.text.slice(-1000)).join('\n');
       const data=await api.understandTeacherRequestV2({...scope,instruction,context:focusContext(context,instruction,history,20000,scope.stage),
         pending:previous?.summary,history});
       if(seq!==serial.current || live.current.key!==key) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
-      const clearSent = () => {
-        if(live.current.input!==input) return input;
-        if(resetComposer) return resetComposer();
-        setInput('');
-        return '';
-      };
       if(data.data.kind==='approve' && previous){
-        if(live.current.input!==input) {setPending(previous);return;}
+        if(live.current.input!==emptyInput && live.current.input!==input) {setPending(previous);return;}
         await applyReviewed(previous);
-        if(seq===serial.current && live.current.key===key) clearSent();
         return;
       }
-      const emptyInput=clearSent();
       append(data.data.reply,'助手');
       setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
       if(data.data.kind==='answer' && previous) setPending({...previous,input:emptyInput});
       if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
     } catch(e){
       if(seq===serial.current){
+        if(resetComposer) resetComposer(true);
+        else setInput(value=>value===''?input:value);
         if(previous) setPending(previous);
         append(e.message,'驭课');
       }
@@ -77,7 +74,7 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
   const contextDetails=receipt && <details><summary>本轮依据与模型用量</summary>
     {(receipt.sources || []).map(s=><p key={s.id}>{s.label} · 已确认 · 版本 {s.version.slice(0,8)}</p>)}
     {receipt.passageLocations?.length>0 && <details><summary>查看本轮教材出处</summary><ul>
-      {receipt.passageLocations.map((s,i)=><li key={i}>{s.name} · {s.locator}</li>)}</ul></details>}
+      {receipt.passageLocations.map((s,i)=><li key={i}>{s.name} · {s.locator}{s.usage && ' · '+s.usage}</li>)}</ul></details>}
     <p>备课资料摘录 {receipt.excerptCount} 条 · 本轮输入 {receipt.inputTokens ?? '未返回'} tokens · 输出 {receipt.outputTokens ?? '未返回'} tokens</p>
     <p>本次输出上限 {receipt.outputLimit} tokens。模型窗口容量待核实。</p></details>;
   const panel=<div>{transcript}{contextDetails}{progress}{action}</div>;

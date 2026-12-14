@@ -3,11 +3,16 @@ const {deriveTags}=require('./material-library.service');
 const { chunksOf } = require('./material-understanding.service');
 
 // Use the recent question as retrieval context for short follow-ups such as “在哪里”.
-function prepPassages(materials, request, history) {
+function prepPassages(materials, request, history, preparation=false) {
   const terms = new Set((request + ' ' + history).toLowerCase().match(/[a-z0-9]+|[\u3400-\u9fff]{2,}/g)
     ?.flatMap(word => word.length <= 2 ? [word] : Array.from({length:word.length-1}, (_,i)=>word.slice(i,i+2))) || []);
   const needsTime=/时间|课时|学时|时长|分钟|占比|比重/.test(request+' '+history);
-  const groups = materials.filter(m=>!m.materialIntakeReview?.excluded && deriveTags(m).includes('content')).map(m=>{
+  const groups = materials.map(m=>{
+    const tags=deriveTags(m);
+    const name=String(m.fileName||'').replace(/\.[^.]+$/,'').toLowerCase();
+    const named=name.split(/[-_\s]+/).some(part=>part.length>=3 && request.toLowerCase().includes(part));
+    const provisional=(preparation || named) && !tags.length && !m.webProvenance && !m.sourceUrl;
+    if(m.materialIntakeReview?.excluded || !(tags.includes('content') || provisional)) return [];
     const excluded = new Set((m.materialUnderstanding?.exclusions || []).map(e=>e.chunkHash));
     const chunks=chunksOf(m).chunks.filter(c=>!excluded.has(c.chunkHash));
     const timed=needsTime ? chunks.filter(c=>/^\s*\|\s*\d{1,3}\s*[–—~-]\s*\d{1,3}\s*[（(]\s*\d+(?:\.\d+)?\s*分钟/m.test(c.excerpt) ||
@@ -17,13 +22,14 @@ function prepPassages(materials, request, history) {
       let score=0;
       for(const term of terms) if(text.includes(term)) score++;
       return {name:m.fileName,locator:c.locator,text:c.excerpt,score};
-    }).sort((a,b)=>b.score-a.score).slice(0,3);
+    }).sort((a,b)=>b.score-a.score).slice(0,named || (preparation && chunks.length<=8) ? 8 : 3);
     const table=timed.slice(0,18).map(c=>({name:m.fileName,locator:c.locator,text:c.excerpt,score:30}));
-    return [...table,...ranked.filter(r=>!table.some(t=>t.locator===r.locator))];
+    return [...table,...ranked.filter(r=>!table.some(t=>t.locator===r.locator))]
+      .map(row=>({...row,named,provisional}));
   });
   return groups.flatMap(rows=>rows.map((row,rank)=>({...row,rank})))
-    .sort((a,b)=>a.rank-b.rank || b.score-a.score).slice(0,40)
-    .map(({name,locator,text},i)=>({id:i+1,name,locator,text}));
+    .sort((a,b)=>Number(b.named)-Number(a.named) || a.rank-b.rank || b.score-a.score).slice(0,40)
+    .map(({name,locator,text,provisional},i)=>({id:i+1,name,locator,text,...(provisional?{usage:'未分类，仅供讨论，非正式教材'}:{})}));
 }
 function formatShares(rows, passages) {
   return rows.slice(0,20).map(row=>{

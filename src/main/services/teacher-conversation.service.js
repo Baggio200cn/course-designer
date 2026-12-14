@@ -97,6 +97,7 @@ const { wantsSearch, searchRequest, blueprintSearchScope } = require('./preparat
 function preparationEvidence(notebook, message, previous) {
   const pool = (notebook.courseMaterials || []).filter(m => !m.materialIntakeReview?.excluded);
   const terms = keywords(message);
+  let extraRecordChars = 4000;
   const pinned = new Set([...(previous?.points || []), previous?.candidate?.source].filter(Boolean)
     .map(source => JSON.stringify([source.materialId, source.locator])));
   let sourceNumber = 0;
@@ -107,7 +108,10 @@ function preparationEvidence(notebook, message, previous) {
       .map(citation => ({ citation, pinned: pinned.has(JSON.stringify([id, citation.locator])),
         score: relevance(citation.excerpt, terms) }))
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.score - a.score);
-    const selected = ranked.filter((item, index) => item.pinned || index < 2);
+    const extra = ranked.slice(2).reduce((sum,r)=>sum+r.citation.excerpt.length,0);
+    const shortRecord = ranked.length<=8 && extra<=Math.min(1500,extraRecordChars);
+    if(shortRecord) extraRecordChars-=extra;
+    const selected = ranked.filter((item, index) => item.pinned || index < 2 || shortRecord);
     return { id, name: material.fileName, purposes: deriveTags(material), selected,
       score: selected.some(item => item.pinned) ? Infinity : (selected[0]?.score || 0) + relevance(material.fileName, terms) };
   }).sort((a, b) => b.score - a.score).slice(0, 28).map(({ selected, score, ...source }) => ({
@@ -261,7 +265,7 @@ async function preparation(c, message, previous, dependencies) {
       skills.prompt,
       'current 是当前草稿。relatedEarlierRequests 用于提示相关的早期要求，和当前草稿或本轮要求冲突时，以较新的决定为准。',
       '只返回 JSON，字段为 reply、draft、points、questions，以及本轮交付正文 materialDraft。reply简短说明本轮进展。draft 可以在老师明确要求时更改 audience、goal、boundaries、totalHours、minutesPerHour、hoursPerSession。没有依据的课时不猜，漏填仍待确认。hoursPerSession 为 0 表示老师把分节交给蓝图助手。',
-    'points 每条必须包含 title、sourceNumber，格式示例 {"title":"区分日期角色","sourceNumber":1}。sourceNumber 复制 evidence 内对应片段的数字。只采用用途含 content 的材料。questions 最多两条，只问仍影响交接的决定。',
+    'points 每条必须包含 title、sourceNumber，格式示例 {"title":"区分日期角色","sourceNumber":1}。sourceNumber 复制 evidence 内对应片段的数字。知识点引用只采用用途含 content 的材料。未分类上传原文可用于本轮讨论、算例和教学要求草稿，注明文件名和模拟性质，不能作为正式教材。questions 最多两条，只问仍影响交接的决定。',
     '老师要求大纲、课时分配或其他具体内容时，必须在 materialDraft 写出本轮实际交付，按课次提炼所问部分，不复述整段目标。数字注明来源和计算式，建议与已有安排分开。若教师明确要求补一个课堂练习，可返回 exercise，含 title、text、sourceNumber。练习只作为候选，沿用真实依据，不编造学校要求、新闻数字或来源链接，不声称样本已经全量审核。',
     ].join('\n'),
     userPrompt: JSON.stringify({ current: base, teacher: message, screenshotObservation: screenshotText, previousMaterialDraft: previous?.materialDraft, recent, relatedEarlierRequests, evidence, readIndex,

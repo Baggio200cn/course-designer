@@ -40,7 +40,12 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
 
   const dialogue=useTeacherUnderstanding(api,{notebookId,stage:'ppt'},[selected,active,items.map(x=>[x.artifactId,x.version])],[instruction,decision].join('|'));
   async function draft(lessons, retry = false, teacherDecision = '',understood) {
-    if(!understood) return dialogue.review(teacherDecision || instruction.trim() || task,lessons,summary=>draft(lessons,retry,teacherDecision,summary),()=>{
+    if(!understood) return dialogue.review(teacherDecision || instruction.trim() || task,lessons,summary=>draft(lessons,retry,teacherDecision,summary),restore=>{
+      if(restore){
+        const key=teacherDecision?'decision':'instruction';
+        updateState(prev=>prev?.[key]?prev:{...prev,[key]:teacherDecision?decision:instruction});
+        return;
+      }
       if(teacherDecision){set('decision','');return [instruction,''].join('|');}
       setInstruction('');return ['',decision].join('|');
     });
