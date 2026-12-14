@@ -1,3 +1,4 @@
+import TeachingText from './TeachingText';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
 import VisualSampleReviewPanel from './workbench/VisualSampleReviewPanel';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -208,6 +209,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
   const working = latest?.status === 'running';
   const current = selected == null ? state?.turns.findLast(turn => turn.status === 'ready') : state?.turns.find(turn => turn.id === selected);
   const result = current?.result;
+  const earlierBody = phase==='prep' && current && state?.turns.slice(0,state.turns.indexOf(current))
+    .findLast(row=>row.status==='ready' && row.result?.materialDraft)?.result.materialDraft;
   const confirmed = current?.confirmedId != null && current.confirmedId === state?.confirmed?.id;
   const useConfirmed = state?.confirmed && (confirmed || !current);
   const draft = useConfirmed ? state.confirmed.content.preparationHandoff : result?.draft;
@@ -315,7 +318,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           : phaseReady ? '请告诉我课次安排或要保留的练习。长资料会分批整理，逐节起草后，你可以在右侧核对整课蓝图。' : '请先在备课空间确认使用的资料、课程目标和课时，再生成蓝图。'}</p>}
         {state?.turns.map(turn => <React.Fragment key={turn.id}>
           <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
-          {turn.result?.reply && <p className="assistant-bubble">{<WorkflowRole role={prep?"material":"schedule"} size={28}/>} {turn.missingDelivery?.length ? '这轮未保存完整内容，请核对右侧缺项。' : turn.result.reply}</p>}
+          {turn.result?.reply && <div className="assistant-bubble">{<WorkflowRole role={prep?"material":"schedule"} size={28}/>} <TeachingText text={turn.missingDelivery?.length ? '这轮未保存完整内容，请核对右侧缺项。' : turn.result.reply}/></div>}
           {turn.status === 'failed' && <div className="assistant-bubble">
             <p>{turn.error} {current ? '上一份交付仍可查看。' : phase === 'blueprint' ? '如果只是生成中断，可点「重试这轮」继续。' : '可在修正要求后重试。'}</p>
             {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
@@ -324,7 +327,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         </React.Fragment>)}
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
         {dialogue.turns.map((t,i)=><div key={i} className={t.role==='老师'?'teacher-bubble':'assistant-bubble'}>
-          {t.role!=='老师' && <WorkflowRole role={prep?"material":"schedule"} size={28}/>} <strong>{t.role}</strong><div>{t.text}</div></div>)}
+          {t.role!=='老师' && <WorkflowRole role={prep?"material":"schedule"} size={28}/>} <strong>{t.role}</strong>{t.role==='老师'?<div>{t.text}</div>:<TeachingText text={t.text}/>}</div>)}
       </div>
       {(error || readError) && <p role="alert" className="yk-conversation-error">{error || readError}</p>}
 
@@ -360,7 +363,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
             <button type="button" className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working}
               onClick={()=>send(current.message,null,false,undefined,current)}>按原要求补生成备课稿</button>}
         </section>}
-        {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
+        {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><TeachingText text={preview.text}/>
           {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
           {dialogue.contextDetails}{dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
          {confirmed && current?.handoff && <details><summary>已确认的环节交接</summary>
@@ -368,14 +371,23 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           {current.handoff.upstream && <p>依据备课稿版本 {current.handoff.upstream.version.slice(0,8)}</p>}</details>}
         <SkillPreview skill={prep ? draft?.teachingSkill : schedule?.teachingPlan?.teachingSkill} confirmed={!prep || useConfirmed || Boolean(current?.confirmedId)} />
         {prep && result?.resources?.length > 0 && <section className="yk-conversation-card"><h3>本轮生成的模板与素材</h3>
-          {result.resources.map((r,i)=><details key={i}><summary>{r.kind} · {r.title}</summary><p style={{whiteSpace:'pre-wrap'}}>{r.text}</p></details>)}</section>}
+          {result.resources.map((r,i)=><details key={i}><summary>{r.kind} · {r.title}</summary><TeachingText text={r.text}/></details>)}</section>}
         {missingTemplates &&
           <section className="yk-conversation-card"><p>这轮记录中没有保存模板正文。</p><button type="button" className="v2-btn" disabled={busy || working}
             onClick={()=>recoverable ? restoreTemplates() : send(current.message)}>{recoverable ? '按已确认要求生成模板' : '重新准备模板'}</button></section>}
         {prep && materials.length>0 && <section className="yk-conversation-card"><h3>备课素材预览</h3>
           {materials.map(m=><details key={m.id}><summary>{m.generatedPrepKind || (m.webProvenance?'补充来源':'原素材')} · {m.fileName}</summary>
             <p style={{whiteSpace:'pre-wrap',maxHeight:340,overflow:'auto'}}>{m.text || '此资料尚无可读取的正文。'}</p></details>)}</section>}
-        {prep && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
+        {prep && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><TeachingText text={result?.materialDraft || draft.materialDraft}/></section>}
+        {prep && current?.omittedEquations?.length>0 && <section className="yk-conversation-card" role="alert">
+          <h3>上一稿有以下算式，本稿未找到</h3>
+          <p>请核对是否需要补回教师参考答案。以下仅供对照，未写入本稿。</p>
+          <ul>{current.omittedEquations.map(eq=><li key={eq}>{eq}</li>)}</ul>
+        </section>}
+        {earlierBody && result?.materialDraft && earlierBody!==result.materialDraft &&
+          <details className="yk-conversation-card"><summary>对照上一版备课正文</summary>
+            <TeachingText text={earlierBody}/>
+          </details>}
         <details key={preview ? 'focus' : current?.id} open={!(prep && (preview || result?.materialDraft || draft?.materialDraft))}>
           <summary>{prep?'查看完整备课稿与资料':'查看蓝图与资料'}</summary>
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />

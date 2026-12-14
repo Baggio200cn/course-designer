@@ -193,6 +193,7 @@ function register(ipcMain, getDeps) {
           throw new Error('助手返回了无效或重复的修改位置');
         seen.add(id);
         assertBodyText(text);
+        require('../../../shared/teaching-preservation').protect(item.text,text,instruction);
         svc.replace(a, item.path, text);
         const identifiers = item.text.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) || [];
         const revisedIdentifiers = new Set(text.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) || []);
@@ -213,6 +214,7 @@ function register(ipcMain, getDeps) {
     if (client.lastMeta?.finishReason === 'length') throw new Error('AI 候选稿被截断，请缩小修改范围');
     const parsed = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
     assertBodyText(parsed?.text);
+    require('../../../shared/teaching-preservation').protect(field.text,parsed.text,instruction);
     svc.replace(a, p.path, parsed?.text);
     const identifiers = [...new Set(field.text.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) || [])];
     if (identifiers.some(token => !parsed.text.includes(token))) throw new Error('候选稿遗漏了原文的代码或取数字段，已拦下；请手动修改或明确要求保留标识符后重试');

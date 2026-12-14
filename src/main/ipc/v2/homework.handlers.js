@@ -305,6 +305,7 @@ function register(ipcMain, getDeps) {
       if (!reply) throw Error('助手没有返回有效答复，请重试。');
       if (editing) {
         const updated = service.applyChanges(tasks, response.changes);
+        tasks.forEach((row,i)=>require('../../../shared/teaching-preservation').protect(row,updated[i],instruction));
         const current = await db.listArtifacts({ notebookId });
         matchHomework(current, payload);
         const latestLecture = pickLatestByLessonAndType(current, lessonNumber, 'lecture_final', 'lecture');

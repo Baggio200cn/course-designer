@@ -1,3 +1,4 @@
+import preservation from '../../../shared/teaching-preservation';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
 import React, { useState } from 'react';
 import assistantLogo from '../assets/blueprint-assistant.png';
@@ -27,6 +28,7 @@ export default function BlueprintAssistantPanel({ api, notebookId, artifactId, r
       if(!before || !after || Number(session)!==Number(chosen) || !after.content?.trim() ||
         (before.content===after.content && before.method===after.method))
         throw Error('本节未取得有效改动，当前安排保留。');
+      preservation.protect(before,after,instruction);
       setProposal(result.data);
       setInstruction('');
     } catch (error) { setMessage(error.message); }

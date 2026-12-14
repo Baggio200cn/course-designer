@@ -1,3 +1,4 @@
+import TeachingText from './TeachingText';
 import WorkflowRole from './assistant/WorkflowRole';
 import ReadingSplit from './workbench/ReadingSplit';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
@@ -95,7 +96,7 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
     <ReadingSplit kind="assistant" className="lc-split">
       <section className="lc-pane lc-assistant" aria-label={assistant}><h3><WorkflowRole role={stage}/> {assistant}</h3>
         <div className="lc-turns" role="log" ref={log} aria-live="polite">
-          {turns.map((item,i) => <div key={i} className={'lc-turn lc-' + item.role}><strong>{item.role==='user'?'老师':assistant}</strong><p>{item.text}</p></div>)}
+          {turns.map((item,i) => <div key={i} className={'lc-turn lc-' + item.role}><strong>{item.role==='user'?'老师':assistant}</strong>{item.role==='user'?<p>{item.text}</p>:<TeachingText text={item.text}/>}</div>)}
           {dialogue.transcript}
           {working && <p role="status">{working}</p>}
         </div>

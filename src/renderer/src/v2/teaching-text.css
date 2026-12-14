@@ -1,0 +1,11 @@
+ .yt-text{min-width:0;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;text-align:left}
+.yt-text>div+div{margin-top:.5em}
+.yt-text h4{margin:1em 0 .5em;font-size:1.1em;color:#114a49}
+.yt-text h4:first-child{margin-top:0}
+.yt-text .yt-table{overflow:auto;max-width:100%;border:1px solid #ccdeda;border-radius:10px}
+.yt-text .yt-table table{margin:0;width:100%;min-width:26em;border-collapse:collapse;font-size:inherit}
+.yt-text .yt-table :is(th,td){padding:.7em .85em;text-align:left;vertical-align:top;border:1px solid #dae5e2;white-space:pre-wrap;line-height:1.65}
+.yt-text .yt-table th{color:#124945;background:#e7f4ef;font-weight:650}
+.yt-text .yt-table tr:nth-child(even){background:#f7faf9}
+.yt-text .yt-table td:first-child{min-width:6em;color:#174542;font-weight:600}
+.yt-text .yt-table td:nth-child(3):last-child{width:28%}

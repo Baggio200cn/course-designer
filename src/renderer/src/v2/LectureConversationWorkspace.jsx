@@ -1,3 +1,4 @@
+import TeachingText from './TeachingText';
 import WorkflowRole from './assistant/WorkflowRole';
 import ReadingSplit from './workbench/ReadingSplit';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
@@ -55,7 +56,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
         <h3><WorkflowRole role="lecture"/> 讲稿助手</h3>
         <div className="lc-turns" ref={thread} role="log" aria-live="polite" data-testid="lecture-conversation">
           {turns.map((turn,index) => <div key={index} className={'lc-turn lc-' + turn.role}>
-            <strong>{turn.role === 'user' ? '老师' : '讲稿助手'}</strong><p>{turn.text}</p>
+            <strong>{turn.role === 'user' ? '老师' : '讲稿助手'}</strong>{turn.role==='user'?<p>{turn.text}</p>:<TeachingText text={turn.text}/>}
           </div>)}
           {dialogue.transcript}
           {working && <p role="status">{working}</p>}

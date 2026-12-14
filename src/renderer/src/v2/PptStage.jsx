@@ -1,3 +1,4 @@
+import preservation from '../../../shared/teaching-preservation';
 import useTeacherUnderstanding from './useTeacherUnderstanding.jsx';
 import { ScreenshotAttachment, ScreenshotObservation, useConversationScreenshot } from './ConversationScreenshot';
 import SlideGifTool from './SlideGifTool';
@@ -107,6 +108,7 @@ function PerPageRegenerate({ api, lessonNumber, currentPage, updateCurrentPage, 
         return;
       }
       // 用新页字段覆盖当前页
+      preservation.protect(currentPage,newPage,instruction);
       updateCurrentPage(newPage); if (screenshot.image) screenshot.clear();
       setStatus('✅ 已重生，预览已更新');
       setInstruction('');
