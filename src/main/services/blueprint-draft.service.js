@@ -1,9 +1,7 @@
 'use strict';
 
 const { fingerprint } = require('./course-material-write.service');
-const { deriveTags } = require('./material-library.service');
-const { chunksOf } = require('./material-understanding.service');
-const { evidenceKind, nonTextUrl } = require('../../shared/blueprint-evidence');
+const { evidenceKind } = require('../../shared/blueprint-evidence');
 const { bindToSchedule } = require('./teaching-plan-contract.service');
 
 
@@ -64,17 +62,12 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   const approvedIds = handoff ? new Set(handoff.sources.filter(source => !source.background).map(source => String(source.id))) : null;
   const plan = handoff?.plan;
   const planIds = plan && new Set([plan.selectionId, ...plan.supplements.map(item => item.materialId)]);
-  const evidence = [];
-  for (const material of materials) {
-    if (nonTextUrl(material.sourceUrl || material.webProvenance?.sourceUrl)) continue;
-    if ((approvedIds && !approvedIds.has(String(material.id))) || (planIds && !planIds.has(material.id)) || material.materialIntakeReview?.excluded ||
-        material.webProvenance?.classification === 'industry-context' || !deriveTags(material).includes('content')) continue;
-    const excluded = new Set((material.materialUnderstanding?.exclusions || []).map(item => item.chunkHash));
-    for (const source of chunksOf(material).chunks) {
-      if (!excluded.has(source.chunkHash) && evidenceKind(source) !== 'video-page') evidence.push({ source: material.selection?.code ? { ...source, scopeOnly: true } : source, name: material.fileName });
-    }
-  }
-  if (!evidence.some(({ source }) => evidenceKind(source) === 'excerpt')) throw Error('请先在备课助手中采用至少一份可核对的文字资料。目录、视频标题和版权信息只提供选题线索。');
+  const sources=require('./preparation-purpose.service');
+  const evidence=materials.flatMap(material=>{
+    if((approvedIds && !approvedIds.has(String(material.id))) || (planIds && !planIds.has(material.id))) return [];
+    return sources.evidenceFor(material);
+  });
+  if (!evidence.some(({source})=>evidenceKind(source)==='excerpt')) throw Error(sources.blocker(materials));
   const teacherChoices = materials.filter(material => !material.materialIntakeReview?.excluded).flatMap(material =>
     Object.values(material.teachingConflictChoices || {}).map(choice => ({...choice, materialId: material.id})));
   const pinnedPoints = handoff?.knowledgePoints || [];

@@ -9,6 +9,11 @@ let state=JSON.parse(sessionStorage.getItem('prepFixture') || 'null') || {turns:
 const wait=()=>new Promise(r=>setTimeout(r,350));
 window.writes=0;
 const api={
+  confirmTeacherConversationV2:async p=>{
+    window.approved=p.purposeDecision;
+    state={...state,stamp:'new',prepReady:true,revision:8,confirmed:{...state.confirmed,id:8},purposeReview:{...state.purposeReview,renew:false,mismatch:false},turns:[{...state.turns[0],id:8,confirmedId:8}]};
+    sessionStorage.setItem('prepFixture',JSON.stringify(state));return {success:true,data:state};
+  },
   getTeacherConversationV2:async()=>({success:true,data:state}),
   readImageContent:async()=>({success:true,data:{text:'图中文字'}}),
   understandTeacherRequestV2:async p=>{await wait();
@@ -113,6 +118,20 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     assert.equal(await right.locator('table img').count(),0);
     assert(!(await right.locator('table').innerText()).includes('<br>'));
     await right.getByText('2000分÷50次=40',{exact:true}).waitFor();
+    await page.evaluate(()=>sessionStorage.setItem('prepFixture',JSON.stringify({
+      revision:7,stamp:'stale',prepReady:false,confirmed:{id:7,content:{preparationHandoff:{goal:'核算成本',audience:'教师',boundaries:'不讲编程',minutesPerHour:45,totalHours:1}}},
+      purposeReview:{renew:true,canRevise:true,mismatch:true,basis:'current',scheduleFingerprint:'none',ready:true,rows:[{
+        id:'original',name:'课堂记录.txt',tags:['content'],canTeach:true,purposes:['content'],reason:'原用途'}]},
+      turns:[{id:7,confirmedId:7,status:'ready',current:false,message:'备课',result:{materialDraft:'实操25分钟。2000分÷50次=40分/次。'}}]
+    })));
+    await page.reload();
+    await page.getByRole('button',{name:'同意用途，保留正文并更新交接'}).click();
+    await page.waitForFunction(()=>window.approved?.basis==='current');
+    assert.deepEqual(await page.evaluate(()=>window.approved.rows),[{id:'original',purposes:['content']}]);
+    await page.reload();
+    await right.getByText(/实操25分钟。2000分÷50次=40分/).first().waitFor();
+    assert.equal(await page.getByText('同意用途，保留正文并更新交接').count(),0);
+    console.log('PASS signed lesson purpose renewal and reload');
     console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -42,9 +42,20 @@ async function readHandoff(db, notebook, scope, request, history) {
     let keep;
     if (type==='course_context') {
       const p = await require('./preparation-handoff.service').withConfirmedBody(db,scope.notebookId,row,prep) || content;
+      // Only hand off the teacher-approved roles in scope. References are not facts.
+      const pool=new Map((notebook.courseMaterials||[]).map(m=>[String(m.id),m]));
+      const uses=(p.sources||[]).flatMap(source=>{
+        const m=pool.get(String(source.id));
+        if(!m || m.materialIntakeReview?.excluded || (lesson && m.lessonScope?.length && !m.lessonScope.map(Number).includes(lesson)))return [];
+        const tags=require('./material-library.service').deriveTags(m);
+        if(!tags.length)return [];
+        const labels=require('./material-library.service').PURPOSE_TAGS.filter(t=>tags.includes(t.key)).map(t=>t.label);
+        return [{name:String(source.name||'').slice(0,100),roles:source.background?'仅作行业背景':labels.join('、')}];
+      });
       keep = {practiceShare:practiceShare(p),goal:p.goal,boundaries:p.boundaries,audience:p.audience,totalHours:p.totalHours,
         minutesPerHour:p.minutesPerHour,hoursPerSession:p.hoursPerSession,
-        confirmedText:focusContext(p.materialDraft || '',request,history,scope.stage==='blueprint'?5000:2000)};
+        confirmedText:focusContext(p.materialDraft || '',request,history,scope.stage==='blueprint'?5000:2000),
+        ...(uses.length?{资料用途节选:uses.slice(0,12),适用资料数:uses.length}:{})};
     } else if(type==='schedule_table') {
       const select = items => (Array.isArray(items)?items:[]).filter(r=>!lesson || Number(r.session || r.lessonNumber)===lesson);
       keep = {schedule:select(content.schedule),lessons:select(content.teachingPlan?.lessons)};

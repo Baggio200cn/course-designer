@@ -226,7 +226,7 @@ function retrieveForLessonRaw(materials, q = {}, opts = {}) {
   if (!list.length) {
     return {
       ok: false, chars: 0, passages: [], _stats: { files: 0, totalPassages: 0, candidates: 0 },
-      reason: '备课空间里没有可用于"讲内容"的素材（请在⓪教师备课空间上传教材原文/参考书，并勾选用途「讲内容」）',
+      reason: '备课空间里没有可用于"讲内容"的素材（请在备课对话中提供教材原文或参考资料，核对助手建议并确认用于教学）',
     };
   }
 

@@ -178,7 +178,7 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
   </>;
 }
 
-export default function TeacherConversationWorkspace({ api, notebookId, phase, materials = [], attachment, attachmentRevision, onNext, onConfirmed }) {
+export default function TeacherConversationWorkspace({ api, notebookId, phase, materials = [], attachment, attachmentRevision, onNext, onConfirmed, taskPanel, onTask, canImprove }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const screenshot = useConversationScreenshot(api);
@@ -188,6 +188,19 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
   const [readError, setReadError] = useState('');
   const [exerciseTurn, setExerciseTurn] = useState(null);
   const [selectedSources, setSelectedSources] = useState([]);
+  const [task,setTask]=useState(null);
+  const tasks=[
+    ['add','核查资料来源',/^(?:请|帮我|请帮我)?(?:核查|检查|核对|审查)(?:一下)?(?:资料来源|上传的资料|资料|来源)$/, '我会对照课程目标检查资料，指出缺失或不相关的内容。排除资料由您决定。'],
+    ['classify','管理文件',/^(?:请|帮我)?(?:管理文件|查看文件详情|查看资料来源)$/, '请在右侧查看原文和来源。资料用途可直接和我讨论。'],
+    ...(canImprove?[['improve','把讲稿讲明白',/^(?:请|帮我|请帮我)?(?:把讲稿讲明白|改进讲稿|优化讲稿)$/, '先选讲稿和听众，右侧会展示改进稿，您核对后再采用。']]:[]),
+    ['impact','查找历史版本',/^(?:请|帮我|请帮我)?(?:找回|查看|恢复|查找)(?:资料的?|备课资料的?)?(?:历史版本|上一版|旧版本)$/, '请在右侧核对版本和影响范围，只有您确认恢复后才会改变当前资料。']
+  ];
+  function openTask(key,request=''){
+    onTask(key);
+    setTask(key?{key,request}:null);
+    if(request)setMessage('');
+  }
+  useEffect(()=>{if(resultBody.current)resultBody.current.scrollTop=0;if(chat.current)chat.current.scrollTop=chat.current.scrollHeight;},[task]);
   const [readingPanel, setReadingPanel] = useState(null);
   const [readingRevision, setReadingRevision] = useState(0);
   const readingChanged = useCallback(() => setReadingRevision(value => value + 1), []);
@@ -296,11 +309,49 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
     } finally { if (active.current) setBusy(null); }
   };
 
+  const review=prep && selected==null && state?.purposeReview;
+  const [proposed,setProposed]=useState(null);
+  const [editingUse,setEditingUse]=useState(false);
+  const reviewKey=JSON.stringify([state?.revision,state?.stamp,review?.scheduleFingerprint]);
+  const useRows=proposed?.key===reviewKey ? proposed.rows : review?.rows;
+  const purposeVisible=!!(!task && useRows?.length && !working && !dialogue.pendingSummary && (allowConfirm || review.canRevise || busy==='purpose' || busy==='confirm'));
+  const needReview=purposeVisible && (review.renew || !review.ready || (!confirmed && review.rows.some(r=>!r.tags.length)) || proposed?.key===reviewKey || editingUse);
+  const canUse=useRows?.every(row=>row.purposes.length) && useRows.some(row=>row.canTeach && row.purposes.includes('content'));
+  const names={content:'教学正文',example:'课堂案例',boundary:'教学边界',style:'视觉参考',outcome:'教学成效'};
+  useEffect(()=>{setProposed(null);setEditingUse(false);},[reviewKey]);
+  async function suggestUse(note=''){
+    if(!review || busy) return;
+    setBusy('purpose');setError('');
+    try{
+      const rows=[];
+      for(let i=0;i<useRows.length;i+=20){
+        const batch=useRows.slice(i,i+20);
+        const request=['按本课目标判断资料用途，保留未要求修改的已有用途。可复算的课堂数据可同时作为教学正文和案例，合成数据不能作为成效。',
+          draft?.goal, draft?.boundaries, '教师补充：'+note].join('\n');
+        const r=await api.draftMaterialClassificationV2({notebookId,request:request.slice(0,4000),materialIds:batch.map(m=>m.id),
+          expectedFingerprint:review.basis,expectedScheduleFingerprint:review.scheduleFingerprint});
+        if(!r?.success || r.data.expectedFingerprint!==review.basis || r.data.scheduleFingerprint!==review.scheduleFingerprint) throw Error(r?.error||'资料或课表已更改，请重新核对。');
+        for(const row of batch){
+          const pick=r.data.suggestions.find(x=>String(x.materialId)===String(row.id));
+          if(!pick) throw Error('部分资料没有判断结果，原用途已保留。');
+          if(!note && row.tags.length){ rows.push(row);continue; }
+          const purposes=pick.purposes.filter(t=>(row.canTeach||t!=='content')&&(!row.background||['example','style'].includes(t)));
+          rows.push({...row,purposes,reason:pick.reason});
+        }
+      }
+      if(active.current){
+        setProposed({key:reviewKey,rows,note});setEditingUse(false);
+        if(note) setMessage(m=>m.trim()===note?'':m);
+      }
+    }catch(e){setError(e.message);}finally{setBusy(null);}
+  }
   const approve = async () => {
-    if (!allowConfirm) return;
+    if (busy || (!allowConfirm && !review?.canRevise) || (needReview && (!canUse || editingUse))) return;
     setBusy('confirm'); setError('');
     try {
       const response = await api.confirmTeacherConversationV2({ ...base, turnId: current.id, expectedStamp: state.stamp,
+        ...(needReview?{purposeDecision:{basis:review.basis,scheduleFingerprint:review.scheduleFingerprint,
+          rows:useRows.map(({id,purposes})=>({id,purposes}))}}:{}),
         adoptExercise: exerciseTurn === current.id, supplementIds: selectedSources });
       if (!response?.success) throw Error(response?.error || '确认未完成，请重试。');
       if (active.current) setState(response.data);
@@ -311,8 +362,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
 
   return <div ref={grid} className="yk-conversation-grid yk-prep-workspace" style={{"--prep-left":split+"%"}}>
     <section className="yk-conversation-pane" aria-label={teacher}>
-      <header><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><WorkflowRole role={phase === 'prep' ? 'material' : 'schedule'} />{teacher}</h2></header>
+      <header><h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}><WorkflowRole role={phase === 'prep' ? 'material' : 'schedule'} />{teacher}</h2>
+        {taskPanel && <button type="button" className="v2-btn" disabled={!!busy || working || editingUse} onClick={()=>openTask(task?.key==='help'?null:'help')}>助手能做什么</button>}</header>
       <div className="yk-conversation-scroll" ref={chat} role="log" aria-label="对话">
+        {!prep && state && !phaseReady && state.turns.length>0 && <p className="assistant-bubble" role="status">请回到备课空间，在左侧对话确认最新资料用途和备课稿。已保存的原文无需重新上传。</p>}
         {state?.turns.length === 0 && <p className="assistant-bubble">{phase === 'prep'
           ? '先把资料和这次想教的内容发给我。我们一起核对授课对象、学习目标、课时和知识点。'
           : phaseReady ? '请告诉我课次安排或要保留的练习。长资料会分批整理，逐节起草后，你可以在右侧核对整课蓝图。' : '请先在备课空间确认使用的资料、课程目标和课时，再生成蓝图。'}</p>}
@@ -328,15 +381,44 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
         {dialogue.turns.map((t,i)=><div key={i} className={t.role==='老师'?'teacher-bubble':'assistant-bubble'}>
           {t.role!=='老师' && <WorkflowRole role={prep?"material":"schedule"} size={28}/>} <strong>{t.role}</strong>{t.role==='老师'?<div>{t.text}</div>:<TeachingText text={t.text}/>}</div>)}
+        {purposeVisible && <div className="assistant-bubble">
+          <WorkflowRole role="material" size={28}/> <strong>备课助手 · 核对资料用途</strong>
+          {review.canRevise && needReview && <p>资料用途需要同步。我会保留已确认的备课正文，只更新资料用途和交接版本。下游内容需重新核对。</p>}
+          {proposed?.key===reviewKey && proposed.note && <p>按您的说明重新核对了用途：{proposed.note}</p>}
+          <details open={!!needReview}><summary>{useRows.length} 份资料的用途和理由</summary><ul>{useRows.map(row=><li key={row.id}><strong>{row.name}</strong> · {row.purposes.map(t=>names[t]).join('、')||'待明确'}<br/>{row.reason}</li>)}</ul></details>
+          {busy==='purpose'?<p role="status">正在分批核对资料和教学目标…</p>:<>
+            {!canUse && <p>{useRows.some(r=>r.canTeach)?'请先明确哪些资料可以支撑教学正文，再交给蓝图。':'尚无可核对的教学正文，请在下方添加文字资料。'}</p>}
+            {editingUse?<><p>请在下方说明哪份资料怎样用，我会重新判断，等您确认。</p>
+              <button type="button" className="v2-btn" onClick={()=>setEditingUse(false)}>返回备课讨论</button></>:<>
+              {!canUse && useRows.some(r=>r.canTeach) && <button type="button" disabled={!!busy} className="v2-btn" onClick={()=>suggestUse()}>请助手判断用途</button>}
+              <button type="button" className="v2-btn" disabled={!!busy} onClick={()=>setEditingUse(true)}>和助手调整用途</button>
+              {needReview && canUse && <button type="button" className="v2-btn v2-btn-primary" disabled={!!busy} onClick={approve}>{review.canRevise?'同意用途，保留正文并更新交接':'同意用途并确认备课稿'}</button>}
+            </>}
+          </>}
+        </div>}
+        {review?.mismatch && !review.renew && confirmed && <p className="assistant-bubble">资料内容或范围已有变化。请告诉我哪些内容需要更新，重新核对后再交接。</p>}
+        {task?.request && <p className="teacher-bubble">{task.request}</p>}
+        {task && <div className="assistant-bubble"><strong>备课助手</strong>
+          {task.key==='help'?<><p>发来资料和教学目标，我会建议每份资料怎么用，等您确认后再交给蓝图。也可以直接告诉我想做哪件事。</p>
+            {tasks.map(([key,title])=><button key={key} className="v2-btn" type="button" onClick={()=>openTask(key,title)}>{title}</button>)}</>:
+            <p>{tasks.find(t=>t[0]===task.key)?.[3]}</p>}
+        </div>}
       </div>
       {(error || readError) && <p role="alert" className="yk-conversation-error">{error || readError}</p>}
 
       <form className="yk-conversation-compose" onSubmit={event => { event.preventDefault();
+        if(purposeVisible && !editingUse && !screenshot.image && /^(?:请|帮我|请帮我)?(?:调整|修改|重新判断|重新核对)(?:一下)?(?:资料|素材)用途/.test(message.trim())){suggestUse(message.trim());return;}
+        if(taskPanel && !editingUse && !screenshot.image){
+          const match=tasks.find(([,title,pattern])=>title===message.trim() || pattern.test(message.trim().replace(/[！。!]+$/,'')));
+          if(match){openTask(match[0],message.trim());return;}
+        }
+        if(task)setTask(null);
+        if(editingUse && purposeVisible) { if(message.trim()) suggestUse(message.trim()); return; }
         if (recoverable && current.id === latest?.id && !dialogue.pendingSummary && !dialogue.turns.length &&
             !screenshot.image && /^(可以|同意|确认生成|开始生成)[。！!]?$/u.test(message.trim())) restoreTemplates();
         else send(message, null, true); }}>
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} {...(!busy && screenshot.dropProps)} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
-          placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
+          placeholder={editingUse?'例如：第一份用于讲解和练习，第二份只参考样式':phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
         <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy) || working} />
         <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
           <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
@@ -347,13 +429,16 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
       onPointerMove={e=>{if(e.currentTarget.hasPointerCapture(e.pointerId))resize(e);}}
       onKeyDown={e=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();setSplit(e.key==='Home'?27:e.key==='End'?70:Math.max(27,Math.min(70,split+(e.key==='ArrowLeft'?-2:2))));}}}/>}
     <section className="yk-conversation-pane yk-conversation-result" aria-label="本轮交付">
-      <header><h2>{phase === 'prep' ? '备课稿' : '教学进度表'}</h2>
-        {state?.turns.some(turn => turn.result) && <select aria-label="查看各轮交付" value={selected ?? ''} onChange={e => setSelected(e.target.value ? Number(e.target.value) : null)}>
+      <header><h2>{tasks.find(t=>t[0]===task?.key)?.[1] || (phase === 'prep' ? '备课稿' : '教学进度表')}</h2>
+        {task && <button type="button" className="v2-btn" onClick={()=>openTask(null)}>返回备课稿</button>}
+        {!task && state?.turns.some(turn => turn.result) && <select aria-label="查看各轮交付" value={selected ?? ''} onChange={e => setSelected(e.target.value ? Number(e.target.value) : null)}>
           <option value="">最新交付</option>
           {state.turns.filter(turn => turn.result).map((turn, i) => <option key={turn.id} value={turn.id}>第 {i + 1} 轮{turn.confirmedId ? ' · 确认稿' : ''}</option>)}
         </select>}
       </header>
       <div className="yk-conversation-scroll" ref={resultBody} style={{overflowAnchor:'none'}}>
+        {task && task.key!=='help' && <div className="yk-conversation-legacy-tools">{taskPanel()}</div>}
+        <div hidden={!!task && task.key!=='help'}>
         {status && <p role="status"  className="yk-prep-progress">{status}</p>}
         {latest?.status==='failed' && selected==null && <p role="alert">本轮未更新。{latest.error} 请在左侧重试这轮。</p>}
         {incomplete && current?.id===latest?.id && <section className="yk-conversation-card" role="alert">
@@ -403,11 +488,12 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
           <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : !preview && <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
         </details>
+        </div>
       </div>
-      <footer>
+      <footer hidden={!!task && task.key!=='help'}>
         {unreadVideo && <p role="status">有知识点只引用了视频网页。请回备课空间补足文字依据，再确认蓝图。</p>}
-        {allowConfirm && !(preview && dialogue.pendingSummary) && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
-        {useConfirmed && onNext && (phase === 'blueprint' || state.prepReady) &&
+        {allowConfirm && !task && !needReview && !(preview && dialogue.pendingSummary) && <button className="v2-btn v2-btn-primary" onClick={approve}>{phase === 'prep' ? '确认备课稿' : '确认蓝图'}</button>}
+        {!task && useConfirmed && onNext && (phase === 'blueprint' || (state.prepReady && !needReview && !review?.renew)) &&
           <button className="v2-btn v2-btn-primary" disabled={!!busy} onClick={async () => { setBusy('next'); setError(''); try { await onNext(state.confirmed); } catch (e) { if (active.current) setError(e.message); } finally { if (active.current) setBusy(null); } }}>{phase === 'prep' ? '交给课程蓝图' : '进入教学设计'}</button>}
       </footer>
     </section>

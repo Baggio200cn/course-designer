@@ -33,7 +33,8 @@ async function main() {
     const course = page.getByRole('button', { name: /首轮上传教师验收/ }), back = page.getByRole('button', { name: /我的课程/ });
     await course.or(back).first().waitFor(); if (await back.isVisible()) await back.click(); await course.click();
     await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.locator('.yk-conversation-legacy-tools input[type=file]:not([webkitdirectory])').first().setInputFiles([
       { name: '烹饪笔记.md', mimeType: 'text/markdown', buffer: Buffer.from('客户问题需要记录证据位置，核对AI项目资料，并由客户确认验收标准后再交付。') },
       { name: '必备课程资料.md', mimeType: 'text/markdown', buffer: Buffer.from('这里只介绍如何煎鱼、如何控制油温和烘焙饼干，不涉及AI客户项目。') },
@@ -63,7 +64,8 @@ async function main() {
     const first = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
     assert.equal(first.report.state, 'complete'); const count = calls(); assert(count>=3&&count<=4,'identical group/global synthesis may reuse a checkpoint');
     await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.getByText(/已审核2份资料的可读文字/).waitFor(); await pause(2200); assert.equal(calls(), count);
     await page.getByText('展开缺料、疑似无关、重复和来源建议', { exact: true }).click();
     const decision = page.waitForResponse(response => decodeURIComponent(response.url()).includes('v2:decideMaterialIntakeAudit'));
@@ -82,21 +84,23 @@ async function main() {
     await page.locator('.yk-conversation-legacy-tools input[type=file]:not([webkitdirectory])').first().setInputFiles([{ name: '补充材料.md', mimeType: 'text/markdown', buffer: Buffer.from(longText) }]);
     await page.getByText(/正在对照课程目标分课次阅读资料|本轮已保存审核进度/).waitFor({timeout:40000});
     await page.reload(); await page.getByRole('button', { name: '备课空间', exact: true }).or(page.getByRole('tab', { name: '备课空间', exact: true })).first().click();
-    await page.getByText('资料清单与原文核对', { exact: true }).click();
+    await page.getByLabel('给助手的消息').fill('请核查资料来源');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.getByText(/已审核3份资料的可读文字/).waitFor({ timeout: 90000 });
     const next = (await ipc('v2:getMaterialIntakeAudit', { notebookId }, cookie)).data;
     assert.notEqual(next.auditKey, first.auditKey); assert(calls()>count+12,'teacher UI must automatically finish more than one worker budget after reload');
     assert.equal(next.report.coverage.coveredCharacters,next.report.coverage.totalCharacters);
     assert(next.report.links.length === 0 && next.search.publicSearchExecuted === false);
-    await page.getByText('单节分享课：确认备课并交给课程蓝图', { exact: true }).click();
-    await page.getByLabel('适用对象', { exact: true }).fill('测试班客户经理');
-    await page.getByLabel('学员学完能做什么', { exact: true }).fill('核对原文并填写验收记录。');
-    await page.getByLabel('资料怎么用、还要核对或补什么', { exact: true }).fill('仅用已上传的合成教学材料。');
-    const handoff = page.waitForResponse(response => decodeURIComponent(response.url()).includes('v2:confirmCourseContext'));
-    await page.getByRole('button', { name: '确认备课交接', exact: true }).click();
-    const approved = (await (await handoff).json()).__result;
-    assert(approved?.success, approved?.error);
-    await page.getByText(/备课交接已确认/).waitFor();
+    await page.getByRole('button',{name:'返回备课稿'}).click();
+    await page.getByLabel('给助手的消息').fill('请为测试班客户经理准备一节核对原文并填写验收记录的课，仅用已上传的合成教学材料，45分钟。');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
+    const handoff=page.waitForResponse(response=>decodeURIComponent(response.url()).includes('v2:confirmTeacherConversation'));
+    await page.getByRole('button',{name:/同意用途并确认备课稿|确认备课稿/}).click();
+    const approved=(await (await handoff).json()).__result;
+    assert(approved?.success,approved?.error);
+    assert(approved.data.prepReady);
+    await page.getByRole('button',{name:'交给课程蓝图'}).waitFor();
     assert.deepEqual(errors, []);
     console.log('PASS real ordinary teacher first upload+HTTP+PG+Worker: one goal question, no model/no AI task, automatic stable-source audit once, persistent refresh, content-based exclusion+restore without deletion/extra billing, new-source audit, honest no-search status. Mock model only.');
   } catch (error) { console.error(logs.slice(-3500)); throw error; }

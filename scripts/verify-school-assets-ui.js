@@ -191,7 +191,7 @@ async function main() {
   // Raw API fixture edits above simulate another tab; establish a fresh page
   // before testing a new concurrent edit against that page's loaded version.
   await peer.reload();
-  const materials = peer.getByText('资料清单与原文核对', { exact: true });
+  const materials = peer.getByText('助手能做什么', { exact: true });
   const workbench = peer.getByTestId('wb-root');
   await materials.or(workbench).first().waitFor();
   if (await materials.isVisible()) await materials.click();
@@ -199,8 +199,8 @@ async function main() {
     await peer.getByTestId('wb-tab-course').click();
     await peer.getByTestId('wb-course-material').click();
   }
-  await peer.getByRole('button', { name: /^2 (助手理解|核对用途)$/ }).click();
-  const manual = peer.getByText('按需查看原文，或手动调整资料用途', { exact: true });
+  await peer.getByRole('button', { name: '管理文件' }).click();
+  const manual = peer.getByText('文件详情与来源', { exact: true });
   if (await manual.isVisible()) await manual.click();
   const row = peer.locator('li').filter({ has: peer.locator('select') }).filter({ hasText: '老师调整参考名称' }).first();
   try { await row.locator('select').waitFor({ timeout: 10000 }); }
