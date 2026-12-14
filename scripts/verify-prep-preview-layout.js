@@ -51,11 +51,12 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     assert.equal(await page.evaluate(()=>window.writes),0);
     assert.equal(await input.inputValue(),'');
     const divider=page.getByRole('separator');
+    const originalWidth=Number(await divider.getAttribute('aria-valuenow'));
     await divider.focus();await page.keyboard.press('ArrowRight');
-    assert.equal(await divider.getAttribute('aria-valuenow'),'47');
+    assert.equal(Number(await divider.getAttribute('aria-valuenow')),originalWidth+2);
     const bounds=await divider.boundingBox();
     await page.mouse.move(bounds.x+4,bounds.y+12);await page.mouse.down();await page.mouse.move(bounds.x+90,bounds.y+12);await page.mouse.up();
-    assert(Number(await divider.getAttribute('aria-valuenow'))>47);
+    assert(Number(await divider.getAttribute('aria-valuenow'))>originalWidth+2);
     await right.getByRole('button',{name:'理解正确，更新草稿'}).click();
     await right.getByText('第1课和第2课的大纲初稿').waitFor();
     assert.equal(await page.evaluate(()=>window.writes),1);
@@ -73,6 +74,14 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     await right.getByText('原教材核验正文',{exact:true}).waitFor();
     const restoreOld=()=>page.evaluate(()=>sessionStorage.setItem('prepFixture',JSON.stringify({revision:123,stamp:'signed',turns:[{
       id:123,status:'ready',confirmedId:4,message:'补充卡片模板\n已确认的理解：生成四张模板',result:{draft:{}}}]})));
+    await page.evaluate(()=>sessionStorage.setItem('prepFixture',JSON.stringify({revision:121,stamp:'old',turns:[{
+      id:121,status:'ready',current:true,message:'请生成教学要求',missingDelivery:['备课正文 materialDraft'],result:{draft:{goal:'目标',audience:'教师',boundaries:'范围',totalHours:1,minutesPerHour:45}}}]})));
+    await page.reload();
+    await right.getByRole('button',{name:'按原要求补生成备课稿'}).waitFor();
+    assert.equal(await confirm.count(),0);
+    await right.getByRole('button',{name:'按原要求补生成备课稿'}).click();
+    await right.getByText('第1课和第2课的大纲初稿').waitFor();
+    assert.equal(await page.evaluate(()=>window.writes),1);
     await restoreOld();await page.reload();
     await right.getByRole('button',{name:'按已确认要求生成模板'}).click();
     await right.getByRole('heading',{name:'本轮生成的模板与素材'}).waitFor();

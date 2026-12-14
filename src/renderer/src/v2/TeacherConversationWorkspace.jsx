@@ -216,7 +216,8 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
   const selectSource = (id, checked) => setSelectedSources(prior =>
     checked ? [...new Set([...prior, id])] : prior.filter(value => value !== id));
   const unreadVideo = schedule?.teachingPlan?.points?.some(point => evidenceKind(point.source) === 'video-page');
-  const allowConfirm = !unreadVideo && !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
+  const incomplete = phase==='prep' && current?.missingDelivery?.length>0 && !current.confirmedId;
+  const allowConfirm = !incomplete && !unreadVideo && !busy && !working && !confirmed && current?.current && current?.id === latest?.id &&
     (phase === 'prep' ? draft?.goal && draft?.audience && draft?.boundaries && draft.totalHours > 0 && draft.minutesPerHour > 0 &&
       (!result?.work || (result.work.directoryUse && result.work.levels.length * draft.hoursPerSession === draft.totalHours)) : schedule);
   const phaseReady = phase === 'prep' || state?.prepReady;
@@ -279,10 +280,10 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         return;
       }
       const response = await api.sendTeacherConversationV2({
-        ...base, message: restore ? restore.message : retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: restore ? 'restore-templates-'+restore.id+'-'+state.revision : retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
+        ...base, message: restore ? restore.message : retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText:restore?.screenshotText || screenshotText, key: restore ? 'restore-templates-'+restore.id+'-'+state.revision : retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { dialogue.clearPreview(); setState(response.data); if (restore) setMessage(draftText => draftText === message ? '' : draftText); if (attach) screenshot.clear(); }
+      if (active.current) { dialogue.clearPreview(); setState(response.data); if (restore && missingTemplates) setMessage(draftText => draftText === message ? '' : draftText); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
@@ -314,7 +315,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           : phaseReady ? '请告诉我课次安排或要保留的练习。长资料会分批整理，逐节起草后，你可以在右侧核对整课蓝图。' : '请先在备课空间确认使用的资料、课程目标和课时，再生成蓝图。'}</p>}
         {state?.turns.map(turn => <React.Fragment key={turn.id}>
           <p className="teacher-bubble">{turn.message}{turn.screenshotText && <small> · 截图</small>}</p>
-          {turn.result?.reply && <p className="assistant-bubble">{<WorkflowRole role={prep?"material":"schedule"} size={28}/>} {turn.result.reply}</p>}
+          {turn.result?.reply && <p className="assistant-bubble">{<WorkflowRole role={prep?"material":"schedule"} size={28}/>} {turn.missingDelivery?.length ? '这轮未保存完整内容，请核对右侧缺项。' : turn.result.reply}</p>}
           {turn.status === 'failed' && <div className="assistant-bubble">
             <p>{turn.error} {current ? '上一份交付仍可查看。' : phase === 'blueprint' ? '如果只是生成中断，可点「重试这轮」继续。' : '可在修正要求后重试。'}</p>
             {turn === latest && turn.current && <button className="v2-btn" disabled={busy} onClick={() => send(turn.message, turn)}>重试这轮</button>}
@@ -351,6 +352,14 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
       </header>
       <div className="yk-conversation-scroll" ref={resultBody} style={{overflowAnchor:'none'}}>
         {status && <p role="status"  className="yk-prep-progress">{status}</p>}
+        {latest?.status==='failed' && selected==null && <p role="alert">本轮未更新。{latest.error} 请在左侧重试这轮。</p>}
+        {incomplete && current?.id===latest?.id && <section className="yk-conversation-card" role="alert">
+          <h3>上次备课稿未完整保存</h3>
+          <p>缺少{current.missingDelivery.map(item=>item.split(' ')[0]).join('、')}。原资料和上一稿已保留。</p>
+          {current.current && current.id===latest?.id && !dialogue.pendingSummary && !message.trim() &&
+            <button type="button" className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working}
+              onClick={()=>send(current.message,null,false,undefined,current)}>按原要求补生成备课稿</button>}
+        </section>}
         {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
           {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
           {dialogue.contextDetails}{dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
@@ -366,7 +375,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         {prep && materials.length>0 && <section className="yk-conversation-card"><h3>备课素材预览</h3>
           {materials.map(m=><details key={m.id}><summary>{m.generatedPrepKind || (m.webProvenance?'补充来源':'原素材')} · {m.fileName}</summary>
             <p style={{whiteSpace:'pre-wrap',maxHeight:340,overflow:'auto'}}>{m.text || '此资料尚无可读取的正文。'}</p></details>)}</section>}
-        {prep && !preview && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
+        {prep && !result?.resources?.length && (result?.materialDraft || (useConfirmed && draft?.materialDraft)) && <section className="yk-conversation-card"><h3>本轮备课内容</h3><p style={{whiteSpace:'pre-wrap'}}>{result?.materialDraft || draft.materialDraft}</p></section>}
         <details key={preview ? 'focus' : current?.id} open={!(prep && (preview || result?.materialDraft || draft?.materialDraft))}>
           <summary>{prep?'查看完整备课稿与资料':'查看蓝图与资料'}</summary>
         <SearchCandidates work={searchWork} selected={selectedSources} onSelect={selectSource} disabled={Boolean(busy) || working} />

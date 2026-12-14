@@ -23,6 +23,10 @@ export default function BlueprintAssistantPanel({ api, notebookId, artifactId, r
         notebookId, blueprintRevision: { artifactId, session: Number(chosen), instruction: instruction.trim()+'\n已确认的理解：'+understood, priorSuggestion: proposal?.after }
       });
       if (!result?.success) throw Error(result?.error || '这次建议未返回，请稍后再试。');
+      const {before,after,session}=result.data||{};
+      if(!before || !after || Number(session)!==Number(chosen) || !after.content?.trim() ||
+        (before.content===after.content && before.method===after.method))
+        throw Error('本节未取得有效改动，当前安排保留。');
       setProposal(result.data);
       setInstruction('');
     } catch (error) { setMessage(error.message); }
