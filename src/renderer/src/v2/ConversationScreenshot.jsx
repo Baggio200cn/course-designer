@@ -15,7 +15,6 @@ export function useConversationScreenshot(api) {
   const [image, setImage] = useState(null);
   const [error, setError] = useState('');
   const [reading, setReading] = useState(false);
-  const fileInput = useRef(null);
   const cached = useRef(null);
   const running = useRef(false);
   const supported = typeof api?.readImageContent === 'function';
@@ -69,15 +68,21 @@ export function useConversationScreenshot(api) {
     }
   }
 
-  return { image, error, reading, fileInput, supported, attach, paste, clear, read };
+  const dropProps = supported ? {
+    onDragOver(event) { if (event.dataTransfer?.types.includes('Files')) event.preventDefault(); },
+    onDrop(event) {
+      if (!event.dataTransfer?.files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.currentTarget.disabled) attach(event.dataTransfer.files[0]);
+    }
+  } : {};
+  return { image, error, reading, supported, attach, paste, dropProps, clear, read };
 }
 
-export function ScreenshotAttachment({ screenshot, disabled, showPicker = true }) {
-  if (!screenshot.supported || (!showPicker && !screenshot.image && !screenshot.error && !screenshot.reading)) return null;
+export function ScreenshotAttachment({ screenshot, disabled }) {
+  if (!screenshot.supported || (!screenshot.image && !screenshot.error && !screenshot.reading)) return null;
   return <div className="conversation-screenshot">
-    <input hidden type="file" ref={screenshot.fileInput} aria-label="选择对话截图" accept="image/png,image/jpeg,image/webp"
-      onChange={event => { screenshot.attach(event.target.files[0]); event.target.value = ''; }} />
-    {showPicker && <button type="button" disabled={disabled} onClick={() => screenshot.fileInput.current?.click()}>添加截图</button>}
     {screenshot.image && <>
       <img src={screenshot.image.url} alt="待发送的截图" />
       <button type="button" disabled={disabled} onClick={screenshot.clear}>移除此图</button>

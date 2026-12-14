@@ -33,6 +33,10 @@ const {formatShares}=require('../src/main/services/prep-focus.service');
    const turn=await understand(mixedDb,{notebookId:1,stage,lessonNumber:1,instruction:'请重新阅读刚上传的课堂调用记录，补充计算示例。'},model);
    const orphan=await understand(mixedDb,{notebookId:1,stage,lessonNumber:1,instruction:'同意，按上述要求执行'},
      {...provider,createAiClientByConfig:()=>({chatAgent:async()=>({content:JSON.stringify({kind:'approve',reply:'我将更新'})})})});
+   let tries=0;
+   const repeated=await understand(mixedDb,{notebookId:1,stage,lessonNumber:1,instruction:'请补全遗漏的计算过程和教师答案'},
+     {...provider,createAiClientByConfig:()=>({chatAgent:async()=>({content:JSON.stringify(++tries===1?{kind:'approve',reply:'好的'}:{kind:'edit',reply:'我理解您希望补全算式。'})})})});
+   assert.equal(repeated.kind,'edit');assert.equal(tries,2);
    assert.equal(orphan.kind,'clarify');assert.match(orphan.reply,/未写入/);
    assert.equal(turn.kind,'edit');assert.equal(turn.contextReceipt.excerptCount,5);
  }

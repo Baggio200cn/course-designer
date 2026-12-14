@@ -37,6 +37,14 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     const input=page.getByRole('textbox',{name:'给助手的消息'});
     const send=page.getByRole('button',{name:'发送',exact:true});
     assert.equal(await page.getByRole('button',{name:'添加截图'}).count(),0);
+    for(const eventName of ['paste','drop']){
+      await input.evaluate((el,type)=>{
+        const data=new DataTransfer();
+        data.items.add(new File(['image'],'example.png',{type:'image/png'}));
+        el.dispatchEvent(type==='drop'?new DragEvent(type,{bubbles:true,dataTransfer:data}):new ClipboardEvent(type,{bubbles:true,clipboardData:data}));
+      },eventName);
+      await page.getByRole('button',{name:'移除此图'}).click({timeout:3000});
+    }
     await input.fill('边界在哪里');await send.click();
     await right.getByText('已确认的边界在备课稿中').waitFor();
     assert.equal(await input.inputValue(),'');

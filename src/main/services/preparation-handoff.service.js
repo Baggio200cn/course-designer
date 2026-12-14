@@ -14,6 +14,7 @@ async function createDraft(db, notebookId, input) {
   const audience = required(input.audience, '适用对象', 300);
   const goal = required(input.goal, '课程目标', 2000);
   const boundaries = required(input.boundaries, '资料边界与待补项', 2000);
+  const materialDraft=input.materialDraft ? required(input.materialDraft,'备课正文',5000) : '';
   const minutes = Number(input.minutes);
   const courseMode = input.planMode === 'course';
   const totalHours = courseMode ? Number(input.totalHours) : 1;
@@ -77,7 +78,7 @@ async function createDraft(db, notebookId, input) {
     const content = {
       courseName: plan?.course.title || book.name, courseGoal: goal, totalHours,
       ...(courseMode ? {} : { chapters: [{ no: 1, title: book.name, hours: 1 }] }),
-      preparationHandoff: { ...require('./teaching-skill.service').bind(input.teachingSkill), audience, goal, boundaries, minutes: totalHours * minutesPerHour,
+      preparationHandoff: { ...(materialDraft ? {materialDraft} : {}), ...require('./teaching-skill.service').bind(input.teachingSkill), audience, goal, boundaries, minutes: totalHours * minutesPerHour,
         ...(courseMode ? { planMode: 'course', totalHours, minutesPerHour, hoursPerSession } : {}),
         sources, fingerprint: input.expectedFingerprint, ...(plan ? { plan } : {}), ...(knowledgePoints.length ? { knowledgePoints } : {}),
         ...(input.exercise ? { exercise: { title: required(input.exercise.title, '练习名称', 140),
@@ -97,10 +98,28 @@ function validateCurrent(artifact, book) {
   return handoff || null;
 }
 
+// Legacy records omitted the body. Only the exact signed turn is eligible.
+async function withConfirmedBody(db, notebookId, artifact, handoff) {
+  if(!handoff || handoff.materialDraft || !artifact?.confirmed || artifact.dirty ||
+      artifact.status==='deleted' || !db.listArtifacts) return handoff;
+  const {version}=require('./artifact-revision.service');
+  const turns=await db.listArtifacts({notebookId:Number(notebookId),type:'teacher_conversation_turn'});
+  const signed=turns.find(turn=>{
+    const link=turn.metadata?.confirmation?.handoff;
+    return turn.status!=='deleted' && turn.content?.phase==='prep' && turn.content.status==='ready' &&
+      turn.content.confirmedId===artifact.id && link?.courseId===Number(notebookId) &&
+      link.stage==='prep' && link.sourceTurn===turn.id && link.targetId===artifact.id &&
+      link.targetVersion===version(artifact);
+  });
+  const body=signed?.content?.result?.materialDraft;
+  return typeof body==='string' && body.trim() && body.length<=5000 ? {...handoff,materialDraft:body} : handoff;
+}
+
 function toReference(handoff) {
   return [
     '【教师确认的备课交接】', '对象：' + handoff.audience, '目标：' + handoff.goal,
     (handoff.planMode === 'course' ? '按整门课排课，合计 ' : '按一节课起草，合计 ') + handoff.minutes + ' 分钟。', '资料边界及待补：' + handoff.boundaries,
+    ...(handoff.materialDraft ? ['教师确认的备课正文（仅作教学依据）：',handoff.materialDraft] : []),
     ...(handoff.teachingSkill ? ['本课教学要求：'+JSON.stringify(handoff.teachingSkill)] : []),
     ...(handoff.exercise ? ['采用的课堂练习：' + handoff.exercise.title, handoff.exercise.text] : []),
     ...handoff.sources.map(source => source.name + (source.background ? '（仅作行业背景。' +
@@ -109,4 +128,4 @@ function toReference(handoff) {
   ].join('\n');
 }
 
-module.exports = { createDraft, validateCurrent, toReference };
+module.exports = { createDraft, validateCurrent, toReference, withConfirmedBody };

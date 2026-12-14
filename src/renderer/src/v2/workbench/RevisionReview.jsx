@@ -155,7 +155,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
         </div>}
         <ReadingSplit kind="assistant" className="revision-columns">
           <aside><fieldset disabled={embedded && disabled} className="revision-controls">
-            <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} onPaste={screenshot.paste}
+            <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} {...screenshot.dropProps} onPaste={screenshot.paste}
           placeholder="例如：把第 6 页的计算示例讲得更明白，保留公式。"
           onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
             {dialogue.transcript}

@@ -335,9 +335,9 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         if (recoverable && current.id === latest?.id && !dialogue.pendingSummary && !dialogue.turns.length &&
             !screenshot.image && /^(可以|同意|确认生成|开始生成)[。！!]?$/u.test(message.trim())) restoreTemplates();
         else send(message, null, true); }}>
-        <textarea aria-label="给助手的消息" value={message} maxLength={1800} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
+        <textarea aria-label="给助手的消息" value={message} maxLength={1800} {...(!busy && screenshot.dropProps)} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
-        <ScreenshotAttachment showPicker={!prep} screenshot={screenshot} disabled={Boolean(busy) || working} />
+        <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy) || working} />
         <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
           <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>

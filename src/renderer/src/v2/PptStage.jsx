@@ -144,7 +144,7 @@ function PerPageRegenerate({ api, lessonNumber, currentPage, updateCurrentPage, 
       <textarea
         rows={4}
         value={instruction}
-        onPaste={busy ? undefined : screenshot.paste}
+        {...(!busy && screenshot.dropProps)} onPaste={busy ? undefined : screenshot.paste}
         onChange={(e) => setInstruction(e.target.value)}
         placeholder="自然语言告诉 AI 怎么改这一页。可以包含：文字怎么改、配图怎么改、排版换成什么样、配色调整……"
         style={{ width: '100%', fontFamily: 'inherit', fontSize: 13 }}

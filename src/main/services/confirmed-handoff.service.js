@@ -11,6 +11,18 @@ const routes = {
   video: ['course_context','schedule_table','ppt_outline','lecture_final'], report: ['course_context','schedule_table']
 };
 const names = {course_context:'备课稿',schedule_table:'课程蓝图',design_doc:'教学设计',ppt_outline:'课件',lecture_final:'讲稿'};
+// A single labelled activity in a single confirmed lesson, never a course-wide estimate.
+function practiceShare(prep) {
+  const text=String(prep.materialDraft||'').normalize('NFKC').replace(/\*/g,'');
+  const minutes=Number(prep.minutes);
+  if(!(minutes>0) || (prep.planMode==='course' && prep.hoursPerSession!==prep.totalHours && prep.totalHours!==1)) return;
+  const rows=[...text.matchAll(/^\s*\|\s*([^|\n]+?)\s*\(\s*(\d+)\s*分钟\s*\)\s*\|/gm)];
+  if(rows.reduce((n,r)=>n+Number(r[2]),0)!==minutes) return;
+  const practice=rows.filter(r=>/^(实操练习|实操|实作|动手练习|实训练习|实训|实践操作)$/.test(r[1].trim()));
+  if(practice.length!==1) return;
+  const n=Number(practice[0][2]);
+  return {source:practice[0][0].trim(),calculation:n+'分钟 ÷ '+minutes+'分钟 = '+(n*100/minutes).toFixed(2)+'%'};
+}
 async function readHandoff(db, notebook, scope, request, history) {
   const {focusContext} = await import('../../shared/teacher-context.mjs');
   const lesson = Number(scope.lessonNumber) || null;
@@ -20,7 +32,7 @@ async function readHandoff(db, notebook, scope, request, history) {
     const courseWide = type === 'course_context' || type === 'schedule_table';
     if (!courseWide && !lesson) continue;
     const rows = await db.listArtifacts({notebookId:Number(scope.notebookId),type});
-    const row = rows.find(a => a.confirmed && !a.dirty && a.status !== 'deleted' &&
+    const row = rows.slice().sort((a,b)=>new Date(b.updatedAt||b.createdAt)-new Date(a.updatedAt||a.createdAt)||Number(b.id)-Number(a.id)).find(a => a.confirmed && !a.dirty && a.status !== 'deleted' &&
       (courseWide || Number(a.metadata?.lessonNumber || a.metadata?.lessonContext?.lessonNumber ||
         a.content?.lessonMeta?.lessonNumber || a.content?.lessonNumber) === lesson));
     if (!row) continue;
@@ -29,10 +41,10 @@ async function readHandoff(db, notebook, scope, request, history) {
     if (type==='course_context' && prep?.fingerprint && prep.fingerprint!==materialVersion) continue;
     let keep;
     if (type==='course_context') {
-      const p = prep || content;
-      keep = {goal:p.goal,boundaries:p.boundaries,audience:p.audience,totalHours:p.totalHours,
+      const p = await require('./preparation-handoff.service').withConfirmedBody(db,scope.notebookId,row,prep) || content;
+      keep = {practiceShare:practiceShare(p),goal:p.goal,boundaries:p.boundaries,audience:p.audience,totalHours:p.totalHours,
         minutesPerHour:p.minutesPerHour,hoursPerSession:p.hoursPerSession,
-        confirmedText:focusContext(p.materialDraft || '',request,history,2000)};
+        confirmedText:focusContext(p.materialDraft || '',request,history,scope.stage==='blueprint'?5000:2000)};
     } else if(type==='schedule_table') {
       const select = items => (Array.isArray(items)?items:[]).filter(r=>!lesson || Number(r.session || r.lessonNumber)===lesson);
       keep = {schedule:select(content.schedule),lessons:select(content.teachingPlan?.lessons)};
@@ -41,7 +53,7 @@ async function readHandoff(db, notebook, scope, request, history) {
       keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:f.text}));
     }
     const skill = type==='course_context' ? require('./teaching-skill.service').forStage(prep?.teachingSkill,scope.stage) : null;
-    records.push({...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,3500)});
+    records.push({...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
   }
   const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,materialVersion,
     records.map(r=>[r.type,r.id,r.version])])).digest('hex');

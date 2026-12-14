@@ -236,7 +236,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
           <div className="mp-compose">
 
             <label className="mp-sr-only" htmlFor="mp-message">这次想怎么做</label>
-            <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} onPaste={screenshot.paste} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
+            <textarea ref={composer} id="mp-message" rows={2} value={busy==='reply'?'':message} maxLength={4000} disabled={Boolean(busy)} {...screenshot.dropProps} onPaste={screenshot.paste} onChange={e => setMessage(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} placeholder="直接聊天，例如：开头换成一个提问，口播再自然一点。"/>
             <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy)} />
             <div className="mp-compose-actions"><label>片头 <select aria-label="片头时长" value={duration} disabled={Boolean(busy)} onChange={e => setDuration(Number(e.target.value))}>{[30,45,60,90].map(n => <option key={n} value={n}>{n}秒</option>)}</select></label><small>Enter 发送 · Shift+Enter 换行</small><button className="mp-primary" onClick={send} disabled={Boolean(busy) || (!message.trim() && !screenshot.image)}>发送</button></div>
           </div>
