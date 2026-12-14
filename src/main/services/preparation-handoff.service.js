@@ -77,7 +77,7 @@ async function createDraft(db, notebookId, input) {
     const content = {
       courseName: plan?.course.title || book.name, courseGoal: goal, totalHours,
       ...(courseMode ? {} : { chapters: [{ no: 1, title: book.name, hours: 1 }] }),
-      preparationHandoff: { audience, goal, boundaries, minutes: totalHours * minutesPerHour,
+      preparationHandoff: { ...require('./teaching-skill.service').bind(input.teachingSkill), audience, goal, boundaries, minutes: totalHours * minutesPerHour,
         ...(courseMode ? { planMode: 'course', totalHours, minutesPerHour, hoursPerSession } : {}),
         sources, fingerprint: input.expectedFingerprint, ...(plan ? { plan } : {}), ...(knowledgePoints.length ? { knowledgePoints } : {}),
         ...(input.exercise ? { exercise: { title: required(input.exercise.title, '练习名称', 140),
@@ -101,6 +101,7 @@ function toReference(handoff) {
   return [
     '【教师确认的备课交接】', '对象：' + handoff.audience, '目标：' + handoff.goal,
     (handoff.planMode === 'course' ? '按整门课排课，合计 ' : '按一节课起草，合计 ') + handoff.minutes + ' 分钟。', '资料边界及待补：' + handoff.boundaries,
+    ...(handoff.teachingSkill ? ['本课教学要求：'+JSON.stringify(handoff.teachingSkill)] : []),
     ...(handoff.exercise ? ['采用的课堂练习：' + handoff.exercise.title, handoff.exercise.text] : []),
     ...handoff.sources.map(source => source.name + (source.background ? '（仅作行业背景。' +
       (source.completeness !== 'complete' ? '正文完整性待核。' : '') +

@@ -107,6 +107,16 @@ function SearchCandidates({ work, selected, onSelect, disabled }) {
   }
 }
 
+function SkillPreview({skill,confirmed}) {
+  if(!skill)return null;
+  const labels={discipline:'学科',level:'学段',prerequisites:'先修要求',depth:'教学深度',notation:'术语与符号',method:'教学方法',misconception:'典型误区',correction:'纠错活动',assessment:'验收表现'};
+  return <details className="yk-conversation-card" open={!confirmed}>
+    <summary>本课教学要求 · {confirmed?'已确认':'随备课稿确认'} · {skill.revision.slice(0,8)}</summary>
+    {Object.entries(labels).map(([key,label])=>skill[key] && <p key={key}><strong>{label}　</strong>{skill[key]}</p>)}
+    {!confirmed && <small>请核对助手提炼的建议。需要调整时，直接告诉左侧助手。</small>}
+  </details>;
+}
+
 function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelectCourse, selectedSources, onSelectSource }) {
   const exercise = confirmed ? draft.exercise : result?.candidate;
   const work = confirmed ? draft.plan : result?.work;
@@ -340,14 +350,15 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           {state.turns.filter(turn => turn.result).map((turn, i) => <option key={turn.id} value={turn.id}>第 {i + 1} 轮{turn.confirmedId ? ' · 确认稿' : ''}</option>)}
         </select>}
       </header>
-      <div className="yk-conversation-scroll" ref={resultBody}>
-        {status && <p role="status" className="yk-prep-progress">{status}</p>}
+      <div className="yk-conversation-scroll" ref={resultBody} style={{overflowAnchor:'none'}}>
+        {status && <p role="status"  className="yk-prep-progress">{status}</p>}
         {preview && <section className="yk-prep-preview" aria-label="本轮预览"><h3>{preview.kind==='edit'?'助手对本轮要求的理解':'本轮回复'}</h3><p>{preview.text}</p>
           {dialogue.pendingSummary && dialogue.pendingSummary!==preview.text && <p><strong>待采用的要求</strong><br/>{dialogue.pendingSummary}</p>}
           {dialogue.contextDetails}{dialogue.canAccept && <button className="v2-btn v2-btn-primary" disabled={!!busy||working||dialogue.working} onClick={dialogue.accept}>理解正确，更新草稿</button>}</section>}
          {confirmed && current?.handoff && <details><summary>已确认的环节交接</summary>
           <p>交给{current.handoff.nextStage==='blueprint'?'课程蓝图':'教学设计'} · 确认版本 {current.handoff.targetVersion.slice(0,8)}</p>
           {current.handoff.upstream && <p>依据备课稿版本 {current.handoff.upstream.version.slice(0,8)}</p>}</details>}
+        <SkillPreview skill={prep ? draft?.teachingSkill : schedule?.teachingPlan?.teachingSkill} confirmed={!prep || useConfirmed || Boolean(current?.confirmedId)} />
         {prep && result?.resources?.length > 0 && <section className="yk-conversation-card"><h3>本轮生成的模板与素材</h3>
           {result.resources.map((r,i)=><details key={i}><summary>{r.kind} · {r.title}</summary><p style={{whiteSpace:'pre-wrap'}}>{r.text}</p></details>)}</section>}
         {missingTemplates &&

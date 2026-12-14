@@ -40,7 +40,8 @@ async function readHandoff(db, notebook, scope, request, history) {
       // Read teacher-facing text only. Never carry image payloads or internal metadata.
       keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:f.text}));
     }
-    records.push({type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,3500)});
+    const skill = type==='course_context' ? require('./teaching-skill.service').forStage(prep?.teachingSkill,scope.stage) : null;
+    records.push({...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,3500)});
   }
   const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,materialVersion,
     records.map(r=>[r.type,r.id,r.version])])).digest('hex');

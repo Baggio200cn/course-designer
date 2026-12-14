@@ -29,7 +29,7 @@ async function main() {
     const value = JSON.parse(userPrompt);
     if (value.teacher) return {
       reply: '已整理对象与学时。',
-      draft: { audience: '初中一年级', goal: '能定位原文并填写核对单', boundaries: '课堂仅使用公告样例',
+      draft: { teachingSkill:{profile:'humanities',level:'初中',misconception:'以转载时间为准',correction:'对照首发',assessment:'提交核对单'}, audience: '初中一年级', goal: '能定位原文并填写核对单', boundaries: '课堂仅使用公告样例',
         totalHours: 2, minutesPerHour: 45, hoursPerSession: 1 },
       points: [{ title: '定位原文', materialId: 'original', locator: value.evidence[0].passages[0].locator }],
       exercise: { title: '公告练习单', text: '找出适用日期，标注原句。', materialId: 'original', locator: value.evidence[0].passages[0].locator },
@@ -82,6 +82,16 @@ async function main() {
   assert.equal(signed.data.confirmed.content.teachingPlan.visualDirection, '用两份公告对照与时间轴。');
   const source = require('../src/main/services/teaching-plan-contract.service').readLessonBlueprint(
     await db.getArtifactsByNotebook(notebook.id), (await db.getNotebookById(notebook.id)).courseMaterials, 1);
+  const skill=source.lesson.teachingSkill;
+  assert.equal(skill.misconception,'以转载时间为准');
+  const skillRegistry=require('../src/main/services/teaching-skill.service');
+  assert.throws(()=>skillRegistry.bind({...skill,depth:'未确认的修改'}));
+  assert.equal(skillRegistry.resolve({correction:'换案例'},skill).assessment,'提交核对单');
+  assert.notEqual(skillRegistry.resolve({correction:'换案例'},skill).revision,skill.revision);
+  for(const stage of require('../src/main/services/teacher-dialogue-policy').stages){
+    const {records}=await require('../src/main/services/confirmed-handoff.service').readHandoff(db,await db.getNotebookById(notebook.id),{notebookId:notebook.id,lessonNumber:1,stage},'教学要求','');
+    assert.equal(records.find(x=>x.type==='course_context')?.teachingSkill?.revision,skill.revision,stage);
+  }
   assert.equal(source.lesson.visualDirection, '用两份公告对照与时间轴。');
   assert.equal(source.lesson.points[0].title, '定位原文');
   const fresh = await submit('blueprint', 'blue-revise-02', '保留两节课', await read('blueprint'));

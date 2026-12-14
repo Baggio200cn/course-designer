@@ -194,9 +194,9 @@ function draftFromSelections(materials, schedule, input) {
     if (remaining < 0) fail('LESSON_OVERBOOKED', '第 ' + lesson.session + ' 节超出 ' + -remaining + ' 分钟，请调整课次或预计用时。');
     if (remaining > 0) lesson.activities.push({ kind: 'buffer', minutes: remaining, pointIds: [] });
   }
-  const { audience, boundaries, visualDirection } = schedule.teachingPlan || {};
+  const { audience, boundaries, visualDirection, teachingSkill } = schedule.teachingPlan || {};
   return { ...confirmed, ...confirmSchedule(confirmed, { lessons, totalMinutes: lessons.reduce((sum, lesson) => sum + lesson.minutes, 0) }),
-    ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}) };
+    ...require('./teaching-skill.service').bind(teachingSkill), ...(audience ? { audience } : {}), ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}) };
 }
 
 function bindToSchedule(materials, schedule, plan) {
@@ -218,7 +218,7 @@ function bindToSchedule(materials, schedule, plan) {
     ...lesson,
     ...Object.fromEntries(['goal','keyPoints','difficulties'].filter(k => typeof rows[i]?.[k] === 'string' && rows[i][k].trim()).map(k => [k, rows[i][k].trim()])),
   }));
-  return { ...confirmed, ...scheduled, ...(audience ? { audience } : {}),
+  return { ...confirmed, ...scheduled, ...require('./teaching-skill.service').bind(plan.teachingSkill), ...(audience ? { audience } : {}),
     ...(boundaries ? { boundaries } : {}), ...(visualDirection ? { visualDirection } : {}), ...(gradePlans ? { gradePlans } : {}) };
 }
 
@@ -227,7 +227,7 @@ function basisForLesson(plan, session) {
   if (!lesson) return null;
   const ids = new Set(lesson.activities.flatMap(activity => activity.pointIds));
   const grade = plan.gradePlans?.[plan.lessons.indexOf(lesson)];
-  return { minutes: lesson.minutes, activities: lesson.activities, points: plan.lessonSourcePoints?.[lesson.session] || plan.points.filter(point => ids.has(point.id)),
+  return { ...require('./teaching-skill.service').bind(plan.teachingSkill), minutes: lesson.minutes, activities: lesson.activities, points: plan.lessonSourcePoints?.[lesson.session] || plan.points.filter(point => ids.has(point.id)),
     ...(lesson.goal ? { goal: lesson.goal } : {}), ...(lesson.keyPoints ? { keyPoints: lesson.keyPoints } : {}),
     ...(lesson.difficulties ? { difficulties: lesson.difficulties } : {}),
     ...(grade ? { audience: grade.level, gradeGoal: grade.goal } : plan.audience ? { audience: plan.audience } : {}),
