@@ -61,6 +61,11 @@ async function understand(db,p,provider=require('../api/provider-config')) {
     if(['answer','clarify','edit'].includes(checked.kind) && checked.reply?.trim()) data=checked;
   }
   if(!['answer','clarify','edit','approve'].includes(data.kind)||typeof data.reply!=='string'||!data.reply.trim()) throw Error('未得到完整理解，当前内容已保留。');
+  // A model acknowledgement is not an execution receipt. A stale or absent
+  // pending edit must never authorize a write or leave a promise on screen.
+  if (data.kind==='approve' && !String(p.pending||'').trim()) {
+    data={kind:'clarify',reply:'当前没有待执行的修改，本轮未写入。'+(p.stage==='prep'?'若右侧显示缺项，可按原要求补生成。':'')+'如需新修改，请说明要调整的部分。'};
+  }
   const shares=p.stage==='prep' && data.kind==='answer' && Array.isArray(data.practiceShares) && data.practiceShares.length
     ? formatShares(data.practiceShares,passages) : '';
   const reply=(shares||data.reply.trim()).slice(0,6000);

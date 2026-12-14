@@ -31,6 +31,9 @@ const {formatShares}=require('../src/main/services/prep-focus.service');
      return {content:JSON.stringify(++calls===1?{kind:'clarify',reply:'未找到记录'}:{kind:'edit',reply:'我理解您希望按100次调用和80次成功补充算例。'})};
    }})};
    const turn=await understand(mixedDb,{notebookId:1,stage,lessonNumber:1,instruction:'请重新阅读刚上传的课堂调用记录，补充计算示例。'},model);
+   const orphan=await understand(mixedDb,{notebookId:1,stage,lessonNumber:1,instruction:'同意，按上述要求执行'},
+     {...provider,createAiClientByConfig:()=>({chatAgent:async()=>({content:JSON.stringify({kind:'approve',reply:'我将更新'})})})});
+   assert.equal(orphan.kind,'clarify');assert.match(orphan.reply,/未写入/);
    assert.equal(turn.kind,'edit');assert.equal(turn.contextReceipt.excerptCount,5);
  }
  assert.deepEqual(upload.tags,[]);

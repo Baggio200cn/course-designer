@@ -53,7 +53,10 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
     finally { setWorking(''); lock.current=false; }
   }
   async function refresh() {
-    setRecord(await read());
+    const fresh=await read();
+    const rows=fresh?.[stage]?.content?.[config.items];
+    if(!Array.isArray(rows)||!rows.length) throw Error('未读回'+label+'正文，请重新读取本节。');
+    setRecord(fresh);
     setProblem('');
   }
   async function generate() {
@@ -72,9 +75,12 @@ export default function AssessmentConversationWorkspace({ api, notebookId, lesso
       const result=dataOf(await api[config.converse]({...payload,mode:'edit',instruction:text+'\n已确认的理解：'+summary,history:turns.slice(-12)}));
       {
         const fresh=await read();
-        setRecord(fresh);
+        const updated=fresh?.[stage]?.content?.[config.items];
+        if (!Array.isArray(updated) || !updated.length || JSON.stringify(updated)===JSON.stringify(items))
+          throw Error('未读回实际修改，请重新读取'+label+'核对。');
         if (!fresh || fresh[stage]?.id!==result.artifactId || fresh.version!==result.version)
           throw Error('本节草稿已变化，请核对最新内容后继续。');
+        setRecord(fresh);
         setProblem('');
         if (preview.current) preview.current.scrollTop=0;
         onSaved?.();

@@ -148,6 +148,30 @@ async function main() {
   assert.equal(stored.filter(m=>m.generatedPrepKind==='模板' && m.text.includes('填写提示')).length,4);
   assert(stored.find(m=>m.id==='original').text.includes('定位原文'));
   assert.equal((await read('prep')).turns.at(-1).result.resources[4].title,'核对时间');
+  const oldState=await read('prep');
+  const legacy=await db.createArtifact({notebookId:notebook.id,stage:'material',type:'teacher_conversation_turn',title:'缺失交付',status:'draft',
+    content:{key:'legacy-empty',phase:'prep',stamp:oldState.stamp,status:'ready',startedAt:new Date().toISOString(),
+      message:'请完善教学要求和计算示例。',result:{reply:'我将更新',draft:{},materialDraft:''}}});
+  const legacyView=await read('prep');
+  assert(legacyView.turns.find(t=>t.id===legacy.id).missingDelivery.length>=2);
+  assert.equal((await confirm('prep',legacyView)).code,'INCOMPLETE_DELIVERY');
+  const request='完善备课稿，列出典型误区、纠错活动、验收标准、计算示例及本课教学要求。\n已确认的理解：用记录中的算例。';
+  let n=0;
+  const body='每次调用 2000÷100=20 分，单位成功 2000÷80=25 分；50 次为 40 分，零成功无法计算。';
+  const full={reply:'请核对',materialDraft:body,draft:{teachingSkill:{
+    misconception:'分母相同',correction:'圈出分母',assessment:'独立列式'}}};
+  providers.createAiClientByConfig=()=>({chatJson:async()=>++n===2?full:{reply:'已完成'}});
+  const repaired=await submit('prep','repair-lesson-1',request,await read('prep'));
+  assert.equal(n,2);
+  assert.equal(repaired.turns.at(-1).result?.materialDraft,body,repaired.turns.at(-1).error);
+  assert.equal((await read('prep')).turns.at(-1).result.draft.teachingSkill.correction,'圈出分母');
+  await submit('prep','repair-lesson-1',request,repaired);
+  assert.equal(n,2);
+  const failed=await submit('prep','repair-lesson-2',request,repaired);
+  assert.equal(n,4);assert.equal(failed.turns.at(-1).status,'failed');
+  assert.equal(failed.turns.at(-2).result.materialDraft,body);
+  assert(!(await confirm('prep',failed)).success);
+  console.log('PASS empty delivery repair, saved body and skill, replay, bounded failure and previous draft protection');
   console.log('PASS absent template repair, confirm and reload four cards, advice and original');
   console.log('PASS teacher conversation: confirmed prerequisites, source-backed prep, whole-course teaching plan, multi-turn retry, replay, revision conflict, tenant isolation and downstream read.');
 }

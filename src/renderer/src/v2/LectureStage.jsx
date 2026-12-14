@@ -868,6 +868,7 @@ export default function LectureStage({
     if (mode === 'question') return res.data.reply;
     const newScript = String(res.data?.newScript || '');
     if (newScript.length < 200) throw new Error('AI 返回的讲稿过短，未采用');
+    if (newScript.trim()===currentScript.trim()) throw new Error('助手未返回实际改动，当前讲稿和确认状态已保留。');
     const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:res.data?.sourceBinding, qualityMeta:res.data?.qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
     const saved = await autoSaveDraft(nextForm, 'AI 改稿');
     if (!saved?.success) throw new Error(`本次修改未保存：${saved?.error || '保存失败'}，请核对最新稿后重试。`);
@@ -1655,10 +1656,15 @@ export default function LectureStage({
         currentScript={lessonForm.finalScript || lessonForm.draftScript || ''}
         onScriptPatch={async (newScript, qualityMeta, sourceBinding) => {
           // D8：AI patch 后立刻自动保存，避免刷新丢失
+          if (!newScript?.trim() || newScript.trim()===(lessonForm.finalScript || lessonForm.draftScript || '').trim()) throw new Error('助手未返回实际改动，当前讲稿和确认状态已保留。');
           const nextForm = { ...lessonForm, finalScript: newScript, _patchSourceBinding:sourceBinding, qualityMeta:qualityMeta||{reviewSkipped:true,reviewSkipReason:'对话修订后需教师重新审阅'} };
-          setLessonForm(nextForm);
           const saveRes = await autoSaveDraft(nextForm, 'AI chat patch');
           if (saveRes?.success) {
+            const loaded=await api.lessonGetV2({lessonId:currentLessonId});
+            if (!loaded?.success || loaded.data?.lesson?.id!==currentLessonId || loaded.data.lesson.content?.finalScript!==newScript)
+              throw Error('未读回修改后的完整讲稿，请重新读取本节。');
+            if (selectionRef.current.notebookId!==selectedNotebookId || selectionRef.current.lessonNumber!==preferredLessonNumber) return;
+            setLessonForm(nextForm);
             setAssistantStatus(`✅ AI 修改已应用 · 自动保存为草稿（${newScript.length} 字）`);
           } else {
             setAssistantStatus(`本次修改未保存：${saveRes?.error || '未知'}`);

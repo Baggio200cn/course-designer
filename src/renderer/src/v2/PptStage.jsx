@@ -102,7 +102,7 @@ function PerPageRegenerate({ api, lessonNumber, currentPage, updateCurrentPage, 
         return;
       }
       const newPage = res.data?.page;
-      if (!newPage) {
+      if (!newPage || typeof newPage!=='object' || !Object.values(newPage).some(value=>typeof value==='string' && value.trim())) {
         setStatus('❌ AI 返回内容为空');
         return;
       }
