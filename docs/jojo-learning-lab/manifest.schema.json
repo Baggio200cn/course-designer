@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "驭课 → JOJO 交互实验 v1 联调草案，ZIP 根目录 manifest.json",
+  "description": "仅限合成数据，非视频任务。禁止执行包内代码或访问网络，导入不触发付费生成。",
+  "type": "object",
+  "properties": {
+    "protocol": {
+      "const": "yuke-learning-lab/v1"
+    },
+    "packageId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lesson": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "sourceRevision": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "studentTask": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "misconception": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 500
+    },
+    "simplifications": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      }
+    },
+    "dataKind": {
+      "const": "synthetic"
+    },
+    "engine": {
+      "const": "cost-per-success/v1"
+    },
+    "initial": {
+      "type": "object",
+      "properties": {
+        "costFen": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "successes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "costFen",
+        "attempts",
+        "successes"
+      ],
+      "additionalProperties": false
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 30,
+      "items": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "object",
+            "properties": {
+              "costFen": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "attempts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "successes": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "costFen",
+              "attempts",
+              "successes"
+            ],
+            "additionalProperties": false
+          },
+          "expectedFen": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "absoluteToleranceFen": {
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "input",
+          "expectedFen",
+          "absoluteToleranceFen"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "protocol",
+    "packageId",
+    "revision",
+    "lesson",
+    "sourceRevision",
+    "goal",
+    "studentTask",
+    "misconception",
+    "simplifications",
+    "dataKind",
+    "engine",
+    "initial",
+    "checks"
+  ],
+  "additionalProperties": false,
+  "examples": [
+    {
+      "protocol": "yuke-learning-lab/v1",
+      "packageId": "demo-cost",
+      "revision": 1,
+      "lesson": 2,
+      "sourceRevision": "demo-v1",
+      "goal": "区分每次调用成本与每次成功的成本",
+      "studentTask": "固定总费用和尝试次数，调整成功次数，解释变化。",
+      "misconception": "把尝试次数当作成功次数",
+      "simplifications": [
+        "课堂合成数据，总费用固定，不反映平台实时价格。"
+      ],
+      "dataKind": "synthetic",
+      "engine": "cost-per-success/v1",
+      "initial": {
+        "costFen": 2000,
+        "attempts": 100,
+        "successes": 80
+      },
+      "checks": [
+        {
+          "input": {
+            "costFen": 2000,
+            "attempts": 100,
+            "successes": 80
+          },
+          "expectedFen": 25,
+          "absoluteToleranceFen": 0.001
+        },
+        {
+          "input": {
+            "costFen": 2000,
+            "attempts": 100,
+            "successes": 100
+          },
+          "expectedFen": 20,
+          "absoluteToleranceFen": 0.001
+        },
+        {
+          "input": {
+            "costFen": 2000,
+            "attempts": 100,
+            "successes": 0
+          },
+          "expectedFen": null,
+          "absoluteToleranceFen": 0.001
+        }
+      ]
+    }
+  ]
+}

@@ -80,7 +80,8 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   const pinnedPoints = handoff?.knowledgePoints || [];
   const audience = handoff?.audience || notebook.learnerProfile || notebook.audience;
   const boundaries = handoff?.boundaries;
-  const promptFields = { title: plan?.course.title || notebook.name, audience,
+  const skillFields=require('./teaching-skill.service').bind(handoff?.teachingSkill);
+  const promptFields = { ...skillFields, title: plan?.course.title || notebook.name, audience,
     gradePlans: plan?.goals, deliverables: plan?.deliverables,
     goal: handoff?.goal || notebook.description, boundaries, totalMinutes, fixedLessonMinutes: fixed, teacherExercise: handoff?.exercise,
     teacherRequest: instruction, screenshotObservation: screenshotText || undefined, previousUnapprovedOutline: previousOutline };
@@ -119,7 +120,7 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
     ].join('\n'),
     userPrompt, maxTokens: 11000, responseFormat: true,
   };
-  const inputs = { notebook, materials, evidence: selected, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints: JSON.parse(userPrompt).requiredPoints, plan };
+  const inputs = { ...skillFields, notebook, materials, evidence: selected, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints: JSON.parse(userPrompt).requiredPoints, plan };
   if (userPrompt.length > BLUEPRINT_PROMPT_LIMIT && courseMode && fixed) {
     const cards = await require('./blueprint-reading.service').readingIndex(evidence, reading.existing, client, reading);
     return await stagedDraft({ cards, request, promptFields, evidence, choices, required, inputs, client, reading });
@@ -463,7 +464,7 @@ function orderTeachingBlocks(lessons, points) {
   return { arranged, split };
 }
 
-function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints, plan }) {
+function validateDraft(raw, { teachingSkill, notebook, materials, evidence, totalHours, hoursPerSession, minutesPerHour, totalMinutes, fixed, audience, boundaries, requiredPoints, plan }) {
   const result = parseDraft(raw);
   if (!Array.isArray(result?.points) || !Array.isArray(result.lessons) || !result.lessons.length || result.lessons.length > 100 ||
       typeof result.reason !== 'string' || !result.reason.trim()) throw Error('蓝图助手未返回完整方案，请重新起草。');
@@ -502,7 +503,7 @@ function validateDraft(raw, { notebook, materials, evidence, totalHours, hoursPe
   const schedule = { header: { courseName: plan?.course.title || notebook.name, totalHours, minutesPerHour, hoursPerSession: hoursPerSession || undefined }, schedule: rows };
   const { arranged, split } = orderTeachingBlocks(result.lessons, points);
   schedule.teachingPlan = bindToSchedule(materials, schedule, {
-    sourceFingerprint: fingerprint(materials), points, totalMinutes, audience, boundaries, visualDirection: result.visualDirection,
+    sourceFingerprint: fingerprint(materials), points, totalMinutes, audience, boundaries, teachingSkill, visualDirection: result.visualDirection,
     gradePlans: plan?.goals,
     lessons: arranged.map((lesson, index) => ({ session: index + 1, minutes: lesson.minutes, activities: lesson.activities })),
   });

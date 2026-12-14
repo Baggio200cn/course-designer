@@ -40,7 +40,7 @@ async function main() {
       if (userPrompt.includes('REF-PPT-208')) return JSON.stringify({ digest: '课件解读 REF-PPT-208', courseTheme: referenceTheme });
       const input = JSON.parse(userPrompt);
       const { fragments, file } = input;
-      if (input.levels) return { goals: input.levels.map(level => ({ level, goal: level + '学员能完成一项适龄避险演练并复述报告要点。' })) };
+      if (input.levels) return { draft:{teachingSkill:{profile:'applied',misconception:'只背结论',correction:'演练后复述'}}, goals: input.levels.map(level => ({ level, goal: level + '学员能完成一项适龄避险演练并复述报告要点。' })) };
       if (input.gradePlans) {
         if (input.screenshotObservation && !input.screenshotObservation.includes('图书馆')) throw Error('排课未收到独立的截图观察数据');
         return { reason: '按学段组织', points: [{ id: 'p', title: '避险与报告演练',

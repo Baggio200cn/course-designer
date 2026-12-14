@@ -176,6 +176,7 @@ async function main() {
       if (node.scrollTop <= 0) throw Error('未能模拟老师正在阅读右栏底部');
     });
     await send('确认将《新版国防教育课程清单-小初高优化版.docx》用于课程内容，并补充 F03 具体需要的素材内容，请你调动搜索能力去查相关素材链接，让我先审核；课程名称为灾害避险与应急报告，学习目标请你根据目录的整体内容自己来设置，然后让我来确认；');
+    await result.getByRole('region', { name: '本轮文字补料' }).waitFor();
     assert.equal(await deliveryBody.evaluate(node => node.scrollTop), 0, '新交付应自动显示右栏开头');
     await page.reload();
     if (await back.isVisible()) { await back.click(); await course.click(); }
@@ -190,7 +191,9 @@ async function main() {
     const href = await supplement.getByRole('link', { name: '打开原文' }).first().getAttribute('href');
     assert.match(href, /^https:/);
     await supplement.getByRole('checkbox').first().check();
+    if(!live)await result.getByText(/本课教学要求 · 随备课稿确认/).waitFor();
     await page.getByRole('button', { name: '确认备课稿' }).click();
+    if(!live)await result.getByText(/本课教学要求 · 已确认/).waitFor();
     await page.getByRole('button', { name: '交给课程蓝图' }).click();
     await page.getByRole('heading', { name: '课程蓝图助手' }).waitFor();
     const clipboardImage = await fs.readFile(path.join(nested, '开放公告.png'));
