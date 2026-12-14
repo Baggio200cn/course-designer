@@ -596,7 +596,7 @@ function register(ipcMain, getDeps) {
       try {
         const { leakedSections } = require('../../services/lecture-revision-output');
         let correction = '';
-        for (let attempt = 0; attempt < 2; attempt++) {
+        for (let attempt = 0; attempt < 3; attempt++) {
           newScript = await aiClient.chatJson({
             systemPrompt:systemPrompt + correction, userPrompt, temperature:0.3, maxTokens:14000, asText:true
           });
@@ -604,8 +604,20 @@ function register(ipcMain, getDeps) {
             return {success:false, code:'LECTURE_REVISION_TRUNCATED', error:'模型返回的改稿被截断，本轮未保存，原稿已保留。'};
           }
           const leaked = leakedSections(currentScript, newScript);
-          if (!leaked.length) break;
-          if (attempt === 1) {
+          if (!leaked.length) {
+            const guard=require('../../../shared/teaching-preservation');
+            try {
+              if(String(newScript||'').trim()===currentScript.trim()) guard.rejectEdit('讲稿没有实际改动');
+              guard.protect(currentScript,newScript,instruction);
+              guard.checkRequest(instruction,newScript);
+              break;
+            } catch(error) {
+              if(attempt===2 || !['CONTENT_LOSS','EDIT_INCOMPLETE'].includes(error.code)) throw error;
+              correction='\n请核对修订后重新输出完整讲稿。'+error.message;
+              continue;
+            }
+          }
+          if (attempt >= 1) {
             return {success:false, code:'LECTURE_REVISION_CONTEXT_LEAK', error:'模型把备课记录写进了讲稿，重新修订后仍未通过检查。本轮未保存，原稿已保留。'};
           }
           correction = '\n重新按原始稿件修订。上一次输出夹带了仅供核对的资料索引或内部栏目。仅输出 currentLecture 修订后的完整讲稿，保留原教师正文和参考与出处。';

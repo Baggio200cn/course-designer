@@ -342,14 +342,24 @@ function register(ipcMain, getDeps) {
       const questions = quiz.content.questions;
       const request = service.makeRequest({ editing, questions, lecture, ppt, instruction, history:payload.history });
       const ai = await createAiClient(payload);
-      const raw = await ai.chatJson(request);
-      if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
-      const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      const reply = String(response?.reply || '').trim();
-      if (!reply) throw Error('助手没有返回有效答复，请重试。');
+      const guard=require('../../../shared/teaching-preservation');
+      const {reply,response,updated}=await guard.repair(async feedback=>{
+        const raw = await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
+        if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
+        const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const reply = String(response?.reply || '').trim();
+        if (!reply) throw Error('助手没有返回有效答复，请重试。');
+        if (editing) {
+          if(!Array.isArray(response.changes)||!response.changes.length) guard.rejectEdit('没有提交题目修改');
+          const updated = service.applyChanges(questions, response.changes);
+          if(require('node:util').isDeepStrictEqual(questions,updated)) guard.rejectEdit('题目没有实际改动');
+          questions.forEach((row,i)=>guard.protect(row,updated[i],instruction));
+          guard.checkRequest(instruction,response.changes.map(({number})=>updated[number-1]));
+          return {reply,response,updated};
+        }
+        return {reply,response};
+      });
       if (editing) {
-        const updated = service.applyChanges(questions, response.changes);
-        questions.forEach((row,i)=>require('../../../shared/teaching-preservation').protect(row,updated[i],instruction));
         const current = await db.listArtifacts({ notebookId });
         matchQuiz(current, payload);
         const latestLecture = pickLatestLectureByLesson(current, lessonNumber);

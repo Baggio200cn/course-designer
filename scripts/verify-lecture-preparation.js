@@ -39,7 +39,7 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  wx.extractPublicFromUrl=oldExtract;
  // Exercise the actual generation handler, without network or payment.
  const pc=require('../src/main/api/provider-config'),sel=require('../src/main/api/provider-selection');let calls=[],duringCall=null,revisionMock=null;
- pc.resolveProviderConfig=async()=>({});pc.createAiClientByConfig=()=>revisionMock || ({chatJson:async args=>{calls.push(args);if(duringCall)duringCall();return '# 测试课程 · 第 2 节 · 模型选型 · 课堂讲稿\n## 一、模型选型\n'+ '我去年参与过某公司项目。'+'先固定输入再比较结果。'.repeat(40)+'\n## 二、误差分析\n偶然波动与系统偏差需要区分。\n## 三、量子隧穿\n【待补素材】请补充相关教材。\n## 小结\n比较前先核对输入。\n## 思考题\n为何固定输入？';}});sel.selectedProvider=async()=> 'moma';
+ pc.resolveProviderConfig=async()=>({});pc.createAiClientByConfig=()=>revisionMock || ({chatJson:async args=>{calls.push(args);if(duringCall)duringCall();return '# 测试课程 · 第 2 节 · 模型选型 · 课堂讲稿\n## 一、模型选型\n'+ (args.userPrompt.includes('currentLecture')?'先看一个模型选型的例子。':'我去年参与过某公司项目。')+'先固定输入再比较结果。'.repeat(40)+'\n## 二、误差分析\n偶然波动与系统偏差需要区分。\n## 三、量子隧穿\n【待补素材】请补充相关教材。\n## 小结\n比较前先核对输入。\n## 思考题\n为何固定输入？';}});sel.selectedProvider=async()=> 'moma';
  require('../src/main/ipc/v2/lesson.handlers').register(ipc,()=>({db}));
  const speechOptions={rateCharsPerMinute:200,speakingByPhase:[60]};
  const frameworkNotes='先结合来源中的项目解释，再给出生活类比及局限。';
@@ -133,11 +133,15 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
    const fields=JSON.parse(args.userPrompt);
    assert.equal(fields.currentLecture,patchArgs.currentScript);
    assert(fields.referenceOnly.preparation.includes('唯一来源段落字典'));
-   return ++attempt===1?badReply:patchArgs.currentScript;
+   return ++attempt===1?badReply:patchArgs.currentScript.replace('先固定输入','首先固定输入');
  }});
  const repaired=await handlers['v2:lessonChatPatch']({},patchArgs);
  assert(repaired.success,repaired.error);assert.equal(attempt,2);
  assert(!repaired.data.newScript.includes('当前课次衔接记录'));
+ attempt=0;
+ revisionMock={chatJson:async()=>{attempt++;return patchArgs.currentScript;}};
+ const unchanged=await handlers['v2:lessonChatPatch']({},patchArgs);
+ assert(!unchanged.success);assert.match(unchanged.error,/没有实际改动/);assert.equal(attempt,3);
  attempt=0;
  revisionMock=({chatJson:async()=>{attempt++;return badReply;}});
  const rejected=await handlers['v2:lessonChatPatch']({},patchArgs);
