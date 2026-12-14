@@ -91,7 +91,7 @@ function PageEditor({page,api,notebookId,template,toLocalImgSrc,invoke,busy,mess
         {!page.extraIllustration && <button disabled={!!busy||held} aria-pressed={intent==='add'} onClick={()=>choose('add',diagram?'保留结构图，再加一幅与本页知识点相关的插图。':'为本页加一幅与教学内容相关的插图。')}>{diagram?'保留结构图，再加插图':'为本页加图'}</button>}
       </div>
       <label className="cg-prompt">告诉助手想怎么改<textarea ref={input} value={text} maxLength={2000} disabled={!!busy||held}
-        onChange={e=>setText(e.target.value)} onPaste={screenshot.paste} placeholder="例如：保留学习目标，把字放大，右边加一幅课堂插图。"/></label>
+        onChange={e=>setText(e.target.value)} {...screenshot.dropProps} onPaste={screenshot.paste} placeholder="例如：保留学习目标，把字放大，右边加一幅课堂插图。"/></label>
       <ScreenshotAttachment screenshot={screenshot} disabled={!!busy||held}/>
       <button className="cg-primary" disabled={!!busy||held||(!text.trim()&&!screenshot.image)} onClick={propose}>发送给助手</button>
       <details className="cg-evidence"><summary>查看本页依据与画面描述</summary>

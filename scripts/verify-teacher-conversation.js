@@ -28,12 +28,13 @@ async function main() {
     if (failNext) { failNext = false; throw Error('模拟服务超时'); }
     const value = JSON.parse(userPrompt);
     if (value.teacher) return {
-      reply: '已整理对象与学时。',
+      reply: '已整理对象与学时。', materialDraft:'对照原文与转载，实操练习25分钟。',
       draft: { teachingSkill:{profile:'humanities',level:'初中',misconception:'以转载时间为准',correction:'对照首发',assessment:'提交核对单'}, audience: '初中一年级', goal: '能定位原文并填写核对单', boundaries: '课堂仅使用公告样例',
         totalHours: 2, minutesPerHour: 45, hoursPerSession: 1 },
       points: [{ title: '定位原文', materialId: 'original', locator: value.evidence[0].passages[0].locator }],
       exercise: { title: '公告练习单', text: '找出适用日期，标注原句。', materialId: 'original', locator: value.evidence[0].passages[0].locator },
     };
+    assert.match(value.confirmedPreparation,/实操练习25分钟/);
     assert.equal(value.totalMinutes, 90);
     assert.equal(value.requiredPoints[0].title, '定位原文');
     assert.equal(value.requiredPoints[0].sourceNumber, 1);

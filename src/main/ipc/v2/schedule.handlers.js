@@ -61,7 +61,7 @@ function register(ipcMain, getDeps) {
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt) || Number(b.id) - Number(a.id))[0];
         const approved = await blueprintContext();
         if (!approved) throw Error('请先在备课助手中确认用于排课的资料和目标。');
-        const handoff = prep.validateCurrent(approved, notebook);
+        const handoff = await prep.withConfirmedBody(db,notebookId,approved,prep.validateCurrent(approved, notebook));
         const config = await resolveProviderConfig({ db, purpose: 'schedule' });
         if (!hasBlueprintModel(config)) {
           throw Error('请在当前服务商配置课程蓝图模型。MoMA 蓝图使用 Kimi。');
@@ -127,7 +127,7 @@ function register(ipcMain, getDeps) {
         const contexts = (await db.getArtifactsByNotebook(notebookId)).filter(a =>
           a.type === 'course_context' && a.confirmed && a.status !== 'deleted')
           .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
-        const handoff = handoffService.validateCurrent(contexts[0], notebook);
+        const handoff = await handoffService.withConfirmedBody(db,notebookId,contexts[0],handoffService.validateCurrent(contexts[0], notebook));
         const plan = artifact.content.teachingPlan;
         const lessonBasis = plan && teachingPlan.basisForLesson(
           teachingPlan.bindToSchedule(notebook.courseMaterials || [], artifact.content, plan), session
@@ -191,7 +191,7 @@ function register(ipcMain, getDeps) {
       const confirmedContext = (await db.getArtifactsByNotebook(notebookId))
         .filter(a => a.type === 'course_context' && a.confirmed && a.status !== 'deleted')
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt))[0];
-      const handoff = prepHandoff.validateCurrent(confirmedContext, notebook);
+      const handoff = await prepHandoff.withConfirmedBody(db,notebookId,confirmedContext,prepHandoff.validateCurrent(confirmedContext, notebook));
 
       // 课程上下文：从 notebook 字段 + payload 合并
       const courseContext = {

@@ -81,7 +81,7 @@ async function draft({ notebook, handoff, instruction, previousOutline, screensh
   const audience = handoff?.audience || notebook.learnerProfile || notebook.audience;
   const boundaries = handoff?.boundaries;
   const skillFields=require('./teaching-skill.service').bind(handoff?.teachingSkill);
-  const promptFields = { ...skillFields, title: plan?.course.title || notebook.name, audience,
+  const promptFields = { ...skillFields, confirmedPreparation:handoff?.materialDraft || undefined, title: plan?.course.title || notebook.name, audience,
     gradePlans: plan?.goals, deliverables: plan?.deliverables,
     goal: handoff?.goal || notebook.description, boundaries, totalMinutes, fixedLessonMinutes: fixed, teacherExercise: handoff?.exercise,
     teacherRequest: instruction, screenshotObservation: screenshotText || undefined, previousUnapprovedOutline: previousOutline };
