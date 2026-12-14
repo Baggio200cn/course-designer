@@ -41,7 +41,7 @@ export default function LectureConversationWorkspace({ api,notebookId,lessonNumb
         const reply = await onTurn('edit', instruction+'\n已确认的理解：'+summary, turns);
         setTurns(previous => [...previous, { role:'assistant', text:reply }]);
       } catch (e) {
-        setInput(instruction);
+        setInput(value=>value||instruction);
         throw e;
       }
     }));

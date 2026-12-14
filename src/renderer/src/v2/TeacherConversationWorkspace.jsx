@@ -282,7 +282,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         ...base, message: restore ? restore.message : retry ? retry.message : outgoing+'\n已确认的理解：'+understood, screenshotText, key: restore ? 'restore-templates-'+restore.id+'-'+state.revision : retry?.key || crypto.randomUUID(), expectedRevision: state.revision, expectedStamp: state.stamp,
       });
       if (!response?.success) throw Error(response?.error || '本轮未完成，请重试。');
-      if (active.current) { dialogue.clearPreview(); setState(response.data); setMessage(draftText => draftText === (restore ? message : text) ? '' : draftText); if (attach) screenshot.clear(); }
+      if (active.current) { dialogue.clearPreview(); setState(response.data); if (restore) setMessage(draftText => draftText === message ? '' : draftText); if (attach) screenshot.clear(); }
     } catch (e) {
       if (active.current) {
         setError(e.message);
@@ -321,7 +321,6 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
             {turn.jobId && <small>任务 #{turn.jobId}</small>}
           </div>}
         </React.Fragment>)}
-        {busy === 'send' && message.trim() && latest?.message !== message && <p className="teacher-bubble">{message}</p>}
         {(busy === 'send' || working) && <p role="status" className="assistant-bubble">{screenshot.reading ? '正在识别截图…' : latest?.progress || (current ? '正在处理这轮，右侧保留上一份交付。' : '正在处理这轮…')}</p>}
         {dialogue.turns.map((t,i)=><div key={i} className={t.role==='老师'?'teacher-bubble':'assistant-bubble'}>
           {t.role!=='老师' && <WorkflowRole role={prep?"material":"schedule"} size={28}/>} <strong>{t.role}</strong><div>{t.text}</div></div>)}

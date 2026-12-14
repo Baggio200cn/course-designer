@@ -67,8 +67,13 @@ async function main() {
       const value = await response.json().catch(() => ({}));
       browserReceipts.push(value.__result || { status: response.status(), saved: Boolean(value.path), error: value.error });
     });
-    await page.route(url => decodeURIComponent(url.pathname).endsWith('/v2:understandTeacherRequest'), route =>
-      route.fulfill({ json: { __result: { success: true, data: { kind: 'edit', reply: '我理解您希望根据本轮要求整理本课材料。' } } } }));
+    let release, injectFailure=false;
+    const hold=new Promise(resolve=>{release=resolve;});
+    await page.route(url => decodeURIComponent(url.pathname).endsWith('/v2:understandTeacherRequest'), async route =>{
+      await hold;
+      if(injectFailure) return route.fulfill({json:{__result:{success:false,error:'模拟理解失败'}}});
+      return route.fulfill({ json: { __result: { success: true, data: { kind: 'edit', reply: '我理解您希望根据本轮要求整理本课材料。' } } } });
+    });
     await page.goto(base + '/login.html');
     await page.locator('#code').fill('YK-PREP-READ');
     await page.locator('#go').click();
@@ -154,7 +159,19 @@ async function main() {
     await page.getByLabel('资料读取进度').getByText(/开放公告\.png · 可读内容已处理/).waitFor();
     await page.getByLabel('给助手的消息').fill('请查看目录，找出同时覆盖小初高的课程。');
     await page.getByRole('button', { name: '发送', exact: true }).click();
-      await page.getByRole('button', {name:'理解正确，更新草稿'}).click();
+    const composer=page.getByLabel('给助手的消息');
+    assert.equal(await composer.inputValue(),'');
+    await composer.fill('下一轮尚未发送');
+    injectFailure=true; release();
+    await page.getByText('模拟理解失败').first().waitFor();
+    assert.equal(await composer.inputValue(),'下一轮尚未发送');
+    await composer.fill('失败时恢复');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector('textarea[aria-label="给助手的消息"]').value==='失败时恢复');
+    injectFailure=false;
+    await composer.fill('请查看目录，找出同时覆盖小初高的课程。');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByRole('button', {name:'理解正确，更新草稿'}).click();
     await page.getByRole('heading', { name: '同时覆盖小学、初中、高中的课程' }).waitFor({ timeout: 45000 });
     const result = page.getByLabel('本轮交付');
     const codes = (await result.locator('summary').allTextContents()).map(text => text.match(/^([A-Z]\d{2}) ·/)?.[1]).filter(Boolean);
