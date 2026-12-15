@@ -16,3 +16,9 @@
 .yk-prep-preview p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 12px}
 .yk-prep-progress{color:#24563e;border-left:3px solid #4b8260;padding:7px 12px;background:#e9f3ed}
 @media(max-width:700px){.yk-prep-workspace{height:auto;grid-template-columns:minmax(0,1fr);gap:10px}.yk-prep-divider{display:none}.yk-prep-workspace .yk-conversation-pane{height:65dvh;min-height:320px}}
+
+.yk-teacher-answer,.yk-lab { margin:12px 0 20px; padding:14px; border-radius:10px; background:#f1f8f6; color:#183b38; overflow:auto }
+.yk-teacher-answer summary,.yk-lab h4 { margin:0; font-weight:650; color:#05655e }
+.yk-teacher-answer table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; background:white }
+.yk-teacher-answer th,.yk-teacher-answer td { padding:8px; text-align:left; border:1px solid #d5e4e1 }
+.yk-teacher-answer th { background:#e5f2ee }

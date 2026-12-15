@@ -47,6 +47,10 @@ function present(c, phase) {
   const handoff=c.prep?.content?.preparationHandoff;
   const missingBasis=handoff && !handoff.plan && !(c.notebook.courseMaterials||[]).some(purposes.usable);
   return {
+    labs:phase==='blueprint' && confirmed && c.prep && !missingBasis && handoff?.fingerprint===c.basis &&
+      confirmed.content.teachingPlan?.sourceFingerprint===c.basis ?
+      confirmed.content.teachingPlan.lessons.flatMap(l=>l.activities.map(a=>
+        require('./learning-lab.service').manifest(a,c.notebook.id,l.session,confirmed.id,version(confirmed))).filter(Boolean)):[],
     purposeReview:phase==='prep'?purposes.inspect(c):null,
     phase, revision: c.turns.at(-1)?.id || null, stamp: c.stamp,
     prepReady: Boolean(!missingBasis && c.prep && (!c.prep.content?.preparationHandoff || c.prep.content.preparationHandoff.fingerprint === c.basis)),
@@ -398,19 +402,46 @@ function queryBlueprintEvidence(message, schedule) {
   return { reply, evidenceQuestion: true, schedule };
 }
 
-async function blueprint(c, message, previous, { id, screenshotText }) {
+async function blueprint(c, message, previous, deps) {
+  const {id,screenshotText}=deps;
   if (!c.prep) fail('PREPARATION_REQUIRED', '请先确认备课稿，再与蓝图助手排课。');
   const current = previous?.schedule || c.schedule?.content;
+  const delivery=require('./blueprint-delivery.service');
+  const revision=await delivery.revise(c,current,message,deps);
+  if(revision)return revision;
   const explanation = queryBlueprintEvidence(message, current);
   if (explanation) return explanation;
   const previousOutline = current?.schedule?.map((row, index) => {
     const lesson = current.teachingPlan?.lessons?.[index];
     return [row.session, row.content, row.durationMinutes,
-      ...(lesson?.activities || []).map(activity => activity.kind + ' ' + activity.minutes + ' 分钟')].filter(Boolean).join(' ');
+      ...(lesson?.activities || []).map(activity => activity.kind + ' ' + activity.minutes + ' 分钟 '+(activity.pointIds||[]).join(',')+' '+(activity.evidence||'')),
+      ...(current.teachingPlan?.points||[]).filter(p=>lesson?.activities?.some(a=>a.pointIds?.includes(p.id))).map(p=>p.id+' '+p.title+' '+(p.source?.locator||''))].filter(Boolean).join(' ');
   }).join('\n').slice(0, 2400);
   const draft = await call('v2:generateSchedule', { notebookId: id, blueprintDraft: { instruction: message, previousOutline, screenshotText } });
   if (!Array.isArray(draft?.schedule?.schedule) || !draft.schedule.schedule.length)
     fail('EMPTY_BLUEPRINT','没有取得课次安排，未更新蓝图，请重试。');
+  const plan=draft.schedule.teachingPlan;
+  const before=current?.teachingPlan;
+  if(before){
+    const protectedItems=p=>p.lessons.flatMap(l=>l.activities.filter(a=>a.teacherAnswer||a.experiment||a.assumption)
+      .map(a=>[l.session,a.teacherAnswer,a.experiment,a.assumption]));
+    for(const old of before.points.filter(p=>p.preparationCitation||p.additionalSources?.length)){
+      const next=plan.points.find(p=>p.id===old.id&&p.title===old.title);
+      if(!next || (old.additionalSources||[]).some(r=>![next.source,...(next.additionalSources||[])].some(s=>s?.chunkHash===r.chunkHash&&s.materialId===r.materialId)))
+        preserve.rejectEdit('重排遗漏已核对的联合出处 '+old.title);
+      if(old.preparationCitation)next.preparationCitation=old.preparationCitation;
+    }
+    const after=protectedItems(plan);
+    if(protectedItems(before).some(x=>!after.some(y=>require('node:util').isDeepStrictEqual(x,y))))
+      preserve.rejectEdit('重排会改变原教师答案、实验或教学假设，请改为局部增补或回到备课稿修订');
+    preserve.protect(before.lessons,plan.lessons,message);
+  }
+  const requested=delivery.wants(message);
+  const activities=plan.lessons.flatMap(l=>l.activities);
+  if(requested.experiment&&!activities.some(a=>a.experiment))preserve.rejectEdit('未交付实验设计');
+  if(requested.answers&&!activities.some(a=>a.teacherAnswer))preserve.rejectEdit('未交付教师参考答案');
+  if(requested.links&&!plan.points.some(p=>p.additionalSources?.length||p.preparationCitation))preserve.rejectEdit('未交付补充出处');
+  preserve.checkRequest(message,plan.lessons);
   return { reply: draft.reason, schedule: draft.schedule, model: draft.model };
 }
 
@@ -466,11 +497,15 @@ const registered = {
     const result = await call('v2:confirmCourseContext', { notebookId: id, artifactId: saved.artifact.id });
     return result.artifact.id;
   },
-  'blueprint.confirm': async (c, item, id) => {
+  'blueprint.confirm': async (c, item, id, {db}) => {
     const schedule = item.content.result.schedule;
+    await require('./blueprint-delivery.service').checkPreparation(db,c.notebook,c.prep,schedule.teachingPlan);
     // Save a distinct record so the previous signed version remains available.
     const saved = await call('v2:saveSchedule', { notebookId: id, schedule });
     await call('v2:confirmSchedule', { notebookId: id, artifactId: saved.artifactId });
+    const stored=await db.getArtifactById(saved.artifactId);
+    if(!stored?.confirmed || !require('node:util').isDeepStrictEqual(stored.content.teachingPlan||null,JSON.parse(JSON.stringify(schedule.teachingPlan||null))))
+      fail('DELIVERY_READBACK','蓝图交接未通过完整性核对，请刷新查看。');
     return saved.artifactId;
   },
 };

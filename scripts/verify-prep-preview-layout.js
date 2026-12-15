@@ -24,7 +24,7 @@ const api={
     if(p.message.includes('模板'))state.turns[0].result.resources=['A卡','B卡','C卡','D卡','教学建议'].map((title,i)=>({title,kind:i<4?'模板':'建议',text:'正文 '+title}));
     sessionStorage.setItem('prepFixture',JSON.stringify(state));return {success:true,data:state}}
 };
-createRoot(document.querySelector('main')).render(<Workspace api={api} phase="prep" materials={[{id:'original',fileName:'第1课.md',text:'原教材核验正文'}]} notebookId={1}/>);
+createRoot(document.querySelector('main')).render(<Workspace api={api} phase={state.phase||'prep'} materials={[{id:'original',fileName:'第1课.md',text:'原教材核验正文'}]} notebookId={1}/>);
 `;
 (async()=>{
   const files=buildSync({stdin:{contents:fixture,loader:'jsx',resolveDir:process.cwd()},outdir:'out',bundle:true,write:false,loader:{'.webp':'dataurl','.png':'dataurl'} }).outputFiles;
@@ -132,6 +132,33 @@ createRoot(document.querySelector('main')).render(<Workspace api={api} phase="pr
     await right.getByText(/实操25分钟。2000分÷50次=40分/).first().waitFor();
     assert.equal(await page.getByText('同意用途，保留正文并更新交接').count(),0);
     console.log('PASS signed lesson purpose renewal and reload');
+    const engine=require('../src/main/services/learning-lab.service');
+    const cases=[80,50,0].map(n=>engine.costs(2000,100,n));
+    const activity={kind:'practice',minutes:10,pointIds:['p3'],teacherAnswer:cases.map(engine.answer).join('\n'),cases,
+      experiment:engine.experiment(cases[0]),synthetic:true};
+    const source={materialId:'record',name:'记录',locator:'paragraph:3',excerpt:'100次调用2000分'};
+    const plan={points:[{id:'p3',title:'成功成本',source,additionalSources:[{...source,locator:'paragraph:5',excerpt:'成功改为50次或0次'}]}],
+      lessons:[{session:1,activities:[activity]}]};
+    const schedule={schedule:[{session:1,content:'成本课',durationMinutes:45}],teachingPlan:plan};
+    const state={phase:'blueprint',revision:10,stamp:'bp',prepReady:true,turns:[{id:10,status:'ready',current:true,
+      message:'补充实验',result:{schedule,changes:['第1项 · 10分钟 · 实验设计']}}]};
+    await page.evaluate(s=>sessionStorage.setItem('prepFixture',JSON.stringify(s)),state);await page.reload();
+    await right.getByText('交互实验设计',{exact:false}).first().waitFor();
+    assert.equal(await right.getByText('下载 JOJO 实验任务包 ZIP').count(),0);
+    await right.getByText(/成功成本 · 2 条资料出处/).click();
+    await right.getByText(/记录 · paragraph:5/).waitFor();
+    await right.getByText(/50 次 = 40 分/).waitFor();
+    await right.getByText(/不可计算，除数不能为零/).waitFor();
+    state.turns[0].confirmedId=100;
+    state.confirmed={id:100,content:schedule};
+    state.labs=[engine.manifest(activity,1,1,100,'signed')];
+    await page.evaluate(s=>sessionStorage.setItem('prepFixture',JSON.stringify(s)),state);await page.reload();
+    const getting=page.waitForEvent('download',{timeout:10000});
+    await right.getByText('下载 JOJO 实验任务包 ZIP').click();
+    const file=await getting;
+    const zip=await require('jszip').loadAsync(require('node:fs').readFileSync(await file.path()));
+    assert.deepEqual(JSON.parse(await zip.file('manifest.json').async('string')),state.labs[0]);
+    console.log('PASS browser joint evidence, teacher results, lab design and signed-only ZIP download');
     console.log('PASS prep: progress, understanding preview, teacher approval, delivered draft, keyboard and pointer resize.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -35,7 +35,7 @@ function confirmPoints(materials, input) {
     if (known.has(id)) fail('DUPLICATE_POINT', '知识点编号重复。');
     known.add(id);
     if (!dispositions.has(row.disposition)) fail('UNREVIEWED_POINT', '每项知识点都需要老师决定其教学用途。');
-    const point = { id, title: requiredText(row.title, 200, '知识点'), objective: requiredText(row.objective, 600, '学习目标'),
+    const point = { ...require('./blueprint-delivery.service').citation(row.preparationCitation), id, title: requiredText(row.title, 200, '知识点'), objective: requiredText(row.objective, 600, '学习目标'),
       disposition: row.disposition, difficulty: row.difficulty, estimateMinutes: row.estimateMinutes,
       prerequisiteIds: row.prerequisiteIds || [], reason: row.disposition === 'required' ? '' : requiredText(row.reason, 600, '取舍理由') };
     const invalidEstimate = [];
@@ -140,7 +140,7 @@ function confirmSchedule(confirmed, input) {
         }
         if (verifies) checked.add(id);
       }
-      return { kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
+      return { ...require('./blueprint-delivery.service').normalize(activity), kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
     });
     if (lessonMinutes !== lesson.minutes) fail('LESSON_DURATION_UNBALANCED', '本节各活动用时与课时不一致。');
     courseMinutes += lesson.minutes;

@@ -11,7 +11,29 @@ const { evidenceKind, evidenceLabels } = blueprintEvidence;
 import WorkflowRole from './assistant/WorkflowRole';
 const phaseLabels = { prep: '备课助手', blueprint: '课程蓝图助手' };
 const activityNames = { explain: '讲解', demonstrate: '示范', practice: '练习', review: '复核', buffer: '机动' };
-function Schedule({ schedule }) {
+function LabExport({ manifest, refresh }) {
+  const [status,setStatus]=useState('');
+  async function download(){
+    setStatus('正在核对确认版本…');
+    try{
+      const fresh=await refresh();
+      const checked=fresh?.data?.labs?.find(m=>m.packageId===manifest.packageId && m.sourceRevision===manifest.sourceRevision);
+      if(!checked)throw Error('蓝图或依据已变化，请刷新核对后再导出。');
+      const {default:JSZip}=await import('jszip');
+      const zip=new JSZip();
+      zip.file('manifest.json',JSON.stringify(checked,null,2));
+      const blob=await zip.generateAsync({type:'blob'});
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(blob);link.download=checked.packageId+'-r'+checked.revision+'.zip';
+      link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      setStatus('已打包实验设计与复算基准，待 JOJO 导入验证。');
+    }catch(e){setStatus(e.message);}
+  }
+  return <div><button className="v2-btn" type="button" disabled={status.startsWith('正在')} onClick={download}>下载 JOJO 实验任务包 ZIP</button>
+    {status && <p role="status">{status}</p>}</div>;
+}
+
+export function Schedule({ schedule, changes, labs=[], refresh }) {
   const plan = schedule.teachingPlan || {};
   const points = new Map((plan.points || []).map(point => [point.id, point]));
   const materialUses = new Map();
@@ -25,18 +47,23 @@ function Schedule({ schedule }) {
   }
   return <>
     <p className="yk-conversation-muted">{schedule.schedule.length} 节 · {plan.totalMinutes || schedule.schedule.reduce((sum, row) => sum + Number(row.durationMinutes || 0), 0)} 分钟</p>
+    {changes?.length>0 && <section className="yk-conversation-card"><h3>本轮修改对照</h3>
+      <ul>{changes.map((change,i)=><li key={i}>{change}</li>)}</ul></section>}
     {points.size > 0 && <section className="yk-conversation-card" aria-label="知识点与依据">
       <h3>知识点与依据（{points.size} 项）</h3>
       {[...points.values()].map(point => {
         const kind = evidenceKind(point.source);
         return <details key={point.id}>
-          <summary>{point.title} · {evidenceLabels[kind]}</summary>
+          <summary>{point.title} · {point.preparationCitation || point.additionalSources?.length ?
+            (1+(point.additionalSources?.length||0))+' 条资料出处'+(point.preparationCitation?'及已确认备课原文':'')+' · 待教师核对' : evidenceLabels[kind]}</summary>
           {point.objective && <p>{point.objective}</p>}
           {[point.source, ...(point.additionalSources || [])].filter(Boolean).map(ref =>
             <div key={JSON.stringify([ref.materialId, ref.locator, ref.chunkHash])}>
               <small>{ref.name || ref.materialId} · {ref.locator}</small>
               {evidenceKind(ref) === 'excerpt' && <blockquote>{ref.excerpt}</blockquote>}
             </div>)}
+          {point.preparationCitation && <div><small>备课稿 · 已确认版本 {point.preparationCitation.version.slice(0,8)}</small>
+            <blockquote>{point.preparationCitation.quote}</blockquote></div>}
           {kind === 'video-page' && <p>请补充可核验的字幕、转写稿或权威文字资料。</p>}
         </details>;
       })}
@@ -55,7 +82,23 @@ function Schedule({ schedule }) {
       {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
         <b>{activityNames[item.kind] || item.kind} · {item.minutes} 分钟</b>
         {(item.pointIds || []).map(id => <p key={id}>{points.get(id)?.title}</p>)}
+        {item.assumption && <p><strong>教学假设</strong>　{item.assumption}</p>}
         {item.evidence && <p>学员交付：{item.evidence}</p>}
+        {item.teacherAnswer && <details open className="yk-teacher-answer">
+          <summary>教师参考答案{item.cases?.length?' · 已按原始参数复算':''}</summary>
+          {item.cases?.length?<><p>每次调用成本用总调用次数作分母，每次成功成本用成功次数作分母。</p>
+            <table><thead><tr><th>成功次数</th><th>每次调用成本</th><th>每次成功成本</th></tr></thead>
+              <tbody>{item.cases.map((c,i)=><tr key={i}><td>{c.successes} 次</td>
+                <td>{c.costFen} 分 ÷ {c.attempts} 次 = {c.perCall} 分/次</td>
+                <td>{c.perSuccess==null?'不可计算，除数不能为零':c.costFen+' 分 ÷ '+c.successes+' 次 = '+c.perSuccess+' 分/次'}</td></tr>)}</tbody></table></>:<TeachingText text={item.teacherAnswer}/>}
+        </details>}
+        {item.experiment && <section className="yk-lab"><h4>交互实验设计 · {item.experiment.goal}</h4>
+          {Object.entries({fixed:'固定条件',variable:'可调变量',rule:'计算规则',task:'学生操作',acceptance:'验收表现'}).map(([key,label])=>
+            <p key={key}><strong>{label}</strong>　{item.experiment[key]}</p>)}
+          {item.experiment.engine==='cost-per-success/v1' && (labs.some(m=>m.lesson===row.session)?
+            <LabExport manifest={labs.find(m=>m.lesson===row.session)} refresh={refresh}/>:
+            <small>仅已确认且来源未变化的合成数据实验可导出 JOJO 任务包。</small>)}
+        </section>}
       </div>)}
     </details>)}
     {plan.visualDirection && <section className="yk-conversation-card"><h3>整门课的视觉参考</h3><p>{plan.visualDirection}</p></section>}
@@ -486,7 +529,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
           onSelectCourse={!confirmed && !busy && !working ? row => send('选择 ' + row.code + '《' + row.title + '》' + row.name) : null}
           selectedSources={selectedSources} onSelectSource={selectSource}
           adoptExercise={exerciseTurn === current?.id} onAdopt={on => setExerciseTurn(on ? current.id : null)} /> : schedule?.schedule?.length ?
-          <><Schedule schedule={schedule} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : !preview && <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
+          <><Schedule schedule={schedule} changes={result?.changes} labs={useConfirmed?state?.labs:[]} refresh={()=>api.getTeacherConversationV2(base)} />{selected == null && <VisualSampleReviewPanel api={api} notebookId={notebookId} mode="direction" revision={state?.confirmed?.id || current?.id} />}</> : !preview && <p className="yk-conversation-muted">发送要求后，这里会显示交付稿。</p>}
         </details>
         </div>
       </div>
