@@ -228,6 +228,12 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
 
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
             {!lessonTranscript && <label>查找正文<input value={query} onChange={e => setQuery(e.target.value)} placeholder="输入问题中的词句或页标题" /></label>}
+            {data?.alignment?.minutes && <section className="review-phase">
+              <strong>蓝图安排 · 实操 {data.alignment.practice} / {data.alignment.minutes} 分钟</strong>
+              {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
+              {!!data.alignment.unknown.length && <details><summary>需核对的关联（{data.alignment.unknown.length}）</summary>
+                {data.alignment.unknown.map(item=><p key={item}>{item}</p>)}</details>}
+            </section>}
             <details>
               <summary>查看本环节使用的蓝图依据</summary>
               {data?.evidence?.state === 'ready' ? <>

@@ -20,6 +20,7 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
     const animation = page.animatedImagePath === page.imagePath ? page.animatedImagePath : '';
     const path = String(animation || page.cutoutImagePath || page.imagePath || '');
     const hasImage = path && fs.existsSync(path);
+    if(path && !hasImage) throw Error('第 '+(page.pageNumber || '?')+' 页配图丢失，请恢复或更换后再导出。');
     let imageSize, imageInput = { path };
     if (hasImage) {
       imageSize = await sharp(path).metadata();
@@ -34,6 +35,7 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
     const cover = /^(封面|封面页)$/.test(page.pageType || '');
     const diagram = hasImage && sp.isDiagramImagePage(page) && sp.diagramOwnsPage(page);
     const editableTable = diagram && page.diagram?.diagramType === 'table' && isContentDiagram(page.diagram);
+    const images=hasImage && !editableTable ? [require('./ppt-media-readback').expected(imageInput)] : [];
     const stacked = hasImage && (diagram || theme.contentLayout === 'stacked');
     const fullWidth = 13.333 - margin * 2;
     const initialBody = { x: margin, y: 0, w: fullWidth, h: 7.5 - verticalMargin * 2 - 1.1 };
@@ -105,7 +107,7 @@ async function addReferenceSlides(pptx, pages, theme, log = []) {
         slide.addImage({ ...imageInput, ...fitted, objectName: diagram ? 'yk-diagram' : 'yk-image' });
         if (caption) slide.addText(caption, { ...textOptions, objectName: 'yk-image-caption', x: box.x, y: fitted.y + fitted.h + .05, w: box.w, h: captionH - .05, align: 'center', fontFace: style.bodyFont, fontSize: 14, color: style.title });
       }
-      log.push({ slideNo: log.length + 1, srcIndex: page._srcIndex, title: page.title, route: cover ? 'cover' : diagram ? 'diagram' : 'bullet', chunk: { index, count: chunks.length }, themeFingerprint: theme.fingerprint });
+      log.push({ images, slideNo: log.length + 1, srcIndex: page._srcIndex, title: page.title, route: cover ? 'cover' : diagram ? 'diagram' : 'bullet', chunk: { index, count: chunks.length }, themeFingerprint: theme.fingerprint });
     });
   }
 }

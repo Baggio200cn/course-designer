@@ -185,6 +185,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
         if (seq !== request.current) return;
         if (!r?.success) throw new Error(r?.error || '草稿已保存，但确认失败，请核对后重试');
         persisted = true;
+        if (r.data?.warning) { setReceipt(r.data.warning); return; }
       }
       if (seq === request.current) setReceipt(finalize ? '本节片头包已确认，可以下载，也可以批量制作其他课次。' : '已保存为本节草稿，可继续聊天修改。');
     } catch (e) { if (seq === request.current) setError(e.message); }

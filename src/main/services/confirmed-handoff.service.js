@@ -64,7 +64,11 @@ async function readHandoff(db, notebook, scope, request, history) {
       keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:f.text}));
     }
     const skill = type==='course_context' ? require('./teaching-skill.service').forStage(prep?.teachingSkill,scope.stage) : null;
-    records.push({...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
+    const constraints = type==='schedule_table' && lesson ? (keep.lessons||[]).map(l=>({
+      session:l.session,minutes:l.minutes,practiceMinutes:(l.activities||[]).filter(a=>a.kind==='practice').reduce((n,a)=>n+a.minutes,0),
+      requiredEvidence:(l.activities||[]).filter(a=>a.evidence).map(a=>a.evidence)
+    })) : [];
+    records.push({...(constraints.length?{keep:constraints}:{}),...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
   }
   const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,materialVersion,
     records.map(r=>[r.type,r.id,r.version])])).digest('hex');

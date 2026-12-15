@@ -1,3 +1,4 @@
+const graph = require('../../services/lesson-evidence-graph.service');
 const execution = require('../../services/teacher-execution.service');
 const svc = require('../../services/artifact-revision.service');
 const review = require('../../services/batch-review.service');
@@ -110,8 +111,9 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:revisionRead', wrap(async ({ db }, p) => {
     const { notebook, artifacts, artifact: a } = await svc.read(db, p);
     const findings = currentFindings(p, notebook, artifacts, a);
+    const evidence=readRevisionEvidence(p.stage,p.lessonNumber,notebook,artifacts);
     return { artifactId: a.id, basis:execution.basis({notebook,artifacts},p), version: svc.version(a), fields: revisionFields(p.stage, a.content), findings,
-      evidence: readRevisionEvidence(p.stage, p.lessonNumber, notebook, artifacts),
+      evidence, alignment:graph.inspect(artifacts,p,evidence),
       checked: Boolean(review.STAGE_TYPE[p.stage]), history: (a.metadata?.teacherRevisions || [])
         .filter(record => p.stage !== 'ppt' || !isPptNote(record.path || [])) };
   }));
@@ -164,7 +166,9 @@ function register(ipcMain, getDeps) {
       const prep = await preparation(notebook, artifacts, db, p.notebookId);
       const blueprintEvidence = readRevisionEvidence(p.stage, p.lessonNumber, notebook, artifacts, true);
       const whole = /全部|整节|逐项|完整|全稿|全文|所有环节/.test(instruction);
+      const alignment=graph.inspect(artifacts,p,blueprintEvidence);
       const result = await audit(client, {
+        alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice},
         stage:p.stage, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
         previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,
         fields: field && !whole ? [field] : revisionFields(p.stage, a.content, true),
@@ -271,7 +275,7 @@ function register(ipcMain, getDeps) {
       if (Array.isArray(content[key])) content[key].forEach((page, i) => require('../../services/ppt-page-writeback.service').applyCompositeStale(page, a.content[key][i]));
     }
     // Mark dependencies first: failure must not leave changed content with clean downstreams.
-    if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(Number(p.notebookId), p.stage, 'teacher-single-revision');
+    if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(Number(p.notebookId), p.stage, 'teacher-single-revision',graph.scopeFor(a));
     await db.updateArtifact(a.id, { content, confirmed: false, status: 'edited', metadata: { ...a.metadata, teacherWrite:op ? {...op,contentHash:execution.hash(content)} : null, teacherRevisions: [...(a.metadata?.teacherRevisions || []), ...records] } }, { expectedRevision: p.version });
     const readback=await svc.read(db,{...p,version:undefined});
     if (readback.artifact.id!==a.id) throw Error('草稿已被替换，请刷新核对');
