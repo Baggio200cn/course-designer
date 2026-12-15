@@ -53,6 +53,7 @@ async function main() {
   require('../src/main/ipc/v2/material.handlers').register(ipc, deps);
   require('../src/main/ipc/v2/schedule.handlers').register(ipc, deps);
   require('../src/main/ipc/v2/design.handlers').register(ipc,deps);
+  require('../src/main/ipc/v2/revision.handlers').register(ipc,deps);
   const basis = phase => ({ notebookId: notebook.id, phase });
   const read = async phase => (await send('getTeacherConversation', basis(phase))).data;
   const submit = async (phase, key, message, previous, extra = {}) => {
@@ -305,6 +306,24 @@ async function main() {
         assert.equal(savedDesign.content.inClass.phases.length,4);
         assert.equal(savedDesign.content.lessonMeta.practiceMinutes,25);
         assert.equal(require('../src/main/services/lesson-facts.service').extractLessonFacts(savedDesign.content).totalMinutes,45);
+        const revision = require('../src/main/services/artifact-revision.service');
+        const question = {stage:'design',lessonNumber:1,notebookId:nb.id,mode:'question',instruction:'逐项审核，不修改正文',
+          artifactId:savedDesign.id,version:revision.version(savedDesign)};
+        const beforeProvider=providers.createAiClientByConfig;
+        const seen=[];
+        providers.createAiClientByConfig=()=>({chatJson:async ({userPrompt})=>{
+          const input=JSON.parse(userPrompt);
+          seen.push(...(input.fields||[]));
+          return '正文未提供教师答案，上游已列出。';
+        }});
+        const response=await send('revisionSuggest',question);
+        providers.createAiClientByConfig=beforeProvider;
+        assert(response.success,response.error);
+        assert(seen.some(r=>r.source==='上游备课稿' && r.text===materialDraft));
+        assert(seen.some(r=>r.source==='上游蓝图' && r.text.includes('teacherAnswer') && r.text.includes('40分')));
+        assert(seen.some(r=>r.source==='当前正文' && r.text.includes('核对分母')));
+        assert.equal(revision.version(await db.getArtifactById(savedDesign.id)),question.version);
+        console.log('PASS read-only audit of confirmed preparation and blueprint activities vs saved design');
         console.log('PASS confirmed 45-min blueprint to design draft without PPT references, timing and answers');
 
         assert.deepEqual(final.labs[0].checks.map(r=>r.expectedFen),[25,20,null,40]);

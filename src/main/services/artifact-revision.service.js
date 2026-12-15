@@ -3,10 +3,10 @@ const crypto = require('crypto');
 const TYPES = { schedule: 'schedule_table', design: 'design_doc', ppt: 'ppt_outline', lecture: 'lecture_final', quiz: 'quiz_set', homework: 'homework_set', video: 'video_prompt', report: 'implementation_report' };
 const hidden = /^(?:_|id$|.*Ids?$|.*Keys?$|.*Path$|.*Url$|.*Type$|.*Mode$|.*Model$|.*Source$|.*Hash$|.*Format$|.*Base64$|.*Mime$|.*At$|url$|path$|sourceRefs$|dossier$|lessonMeta$|metadata$|confirmed|status$|type$|layout|template|theme$|style$|styles$|fontFamily$|imagePrompt$)/i;
 function version(a) { return crypto.createHash('sha256').update(JSON.stringify([a.id, a.content, a.updatedAt, a.confirmed, a.dirty])).digest('hex'); }
-function fields(value, path = [], out = [], pageNumber = null) {
-  if (typeof value === 'string') out.push({ path, text: value, pageNumber, label: path.map(x => typeof x === 'number' ? `第${x + 1}项` : x).join(' / ') });
+function fields(value, path = [], out = [], pageNumber = null, audit = false) {
+  if (typeof value === 'string' || (audit && Number.isFinite(value) && /^(minutes|duration|durationMinutes|hours|score|points|seconds|count|answer|totalMinutes)$/i.test(path.at(-1)))) out.push({ path, text: String(value), pageNumber, label: path.map(x => typeof x === 'number' ? `第${x + 1}项` : x).join(' / ') });
   else if (value && typeof value === 'object') for (const [key, v] of Object.entries(value)) {
-    if (!hidden.test(key) && !['__proto__', 'constructor', 'prototype'].includes(key)) fields(v, [...path, Array.isArray(value) ? Number(key) : key], out, Number(value.pageNumber) || pageNumber);
+    if (!hidden.test(key) && !['__proto__', 'constructor', 'prototype'].includes(key)) fields(v, [...path, Array.isArray(value) ? Number(key) : key], out, Number(value.pageNumber) || pageNumber, audit);
   }
   return out;
 }

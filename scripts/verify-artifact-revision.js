@@ -11,6 +11,22 @@ const technical = { title: 'Teaching title', pageKey: 'p1', pageType: 'cover', t
 assert.deepEqual(svc.fields(technical).map(f => f.path), [['title']], 'only teaching text, not rendering identifiers/options');
 for (const key of Object.keys(technical).filter(k => k !== 'title')) assert.throws(() => svc.replace({ content: technical }, [key], 'changed'), /可编辑/);
 async function run(db, name) {
+  const {audit,readable}=require('../src/main/services/revision-audit.service');
+  assert.equal(readable('```json\n{"reply":"答复"}\n```'),'答复');
+  assert.throws(()=>readable('{bad'),/正文未改动/);
+  const longText='课堂练习'.repeat(9200)+'末尾验收';
+  const input={fields:[{label:'讲稿',text:longText}],blueprintEvidence:{state:'legacy'},prep:{state:'未取得'}};
+  const parts=[];
+  const result=await audit({chatJson:async ({userPrompt})=>{
+    const body=JSON.parse(userPrompt);
+    if(body.notes)return '汇总审核';
+    parts.push(...body.fields.map(row=>row.text));
+    return '核查记录';
+  }},input);
+  assert(result.coverage.segments>1);
+  assert.equal(result.reply,'汇总审核');
+  assert.equal(parts.join(''),longText);
+  await assert.rejects(audit({chatJson:async()=>'未完',lastMeta:{finishReason:'length'}},input),/截断/);
   const nb = await db.createNotebook({ name: 'revision test' });
   const handlers = new Map();
   require('../src/main/ipc/v2/revision.handlers').register({ handle: (ch, fn) => handlers.set(ch, fn) }, () => ({ db }));
@@ -73,6 +89,21 @@ async function run(db, name) {
     assert.equal(lastInput.previousAnswer, '上一轮在核对文字含义。');
     assert.equal(lastInput.blueprintEvidence.state, 'legacy');
     assert.equal(svc.version(await db.getArtifactById(a.id)), p.version, 'read-only question must not write');
+    for (const [stage,type] of Object.entries(svc.TYPES)) {
+      const item = await db.createArtifact({ notebookId: nb.id, stage, type, metadata:{lessonNumber:17},
+        content:{text:'前文', sections:[...Array(20).fill('教学环节'), '内容'.repeat(400)+'第21项末尾证据']} });
+      const payload = {notebookId:nb.id,stage,lessonNumber:17,artifactId:item.id,version:svc.version(item),path:['text'],
+        mode:'question',instruction:'完整审核，逐项检查，不修改正文'};
+      raw='普通文字审核答复';
+      const result = await call('Suggest',payload);
+      assert.equal(result.data?.reply,raw,JSON.stringify(result));
+      assert(lastInput.fields.some(row=>row.text.endsWith('第21项末尾证据')));
+      raw='{"changes":[]}';
+      const error = await call('Suggest',payload);
+      assert.match(error.error,/正文未改动/);
+      assert.equal(svc.version(await db.getArtifactById(item.id)),payload.version);
+    }
+    console.log(name+': PASS 8 stages read-only plain text, tail evidence and invalid answers');
     raw = { text: 'Inspect generation_time_seconds (seconds).' };
     await call('Suggest', { ...p, previousDraft: 'Read generation_time_seconds (seconds).' });
     assert.equal(lastInput.previousDraft, 'Read generation_time_seconds (seconds).');
