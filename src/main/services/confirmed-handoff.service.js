@@ -58,7 +58,7 @@ async function readHandoff(db, notebook, scope, request, history) {
         ...(uses.length?{资料用途节选:uses.slice(0,12),适用资料数:uses.length}:{})};
     } else if(type==='schedule_table') {
       const select = items => (Array.isArray(items)?items:[]).filter(r=>!lesson || Number(r.session || r.lessonNumber)===lesson);
-      keep = {schedule:select(content.schedule),lessons:select(content.teachingPlan?.lessons)};
+      keep = {minutesPerHour:content.header?.minutesPerHour,totalHours:content.header?.totalHours,schedule:select(content.schedule),lessons:select(content.teachingPlan?.lessons)};
     } else {
       // Read teacher-facing text only. Never carry image payloads or internal metadata.
       keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:f.text}));

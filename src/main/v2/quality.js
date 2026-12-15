@@ -474,7 +474,7 @@ function validateLectureStage(lectureData = {}, options = {}) {
     // ── 2026-08-18 审计固化① 时长账平衡：各页（约X分钟）合计 vs 学时额定 ±10% ──
     const ledger = pageMinutesLedger(finalScript);
     if (ledger.count >= 3) {
-      const minutesPerHour = Number(options.minutesPerHour) || 45;
+      const minutesPerHour = Number(options.minutesPerHour) || 0;
       // 聚合模式用按节明细的学时合计（与拼接稿同范围）；单节模式用 totalHours
       const ledgerHours = perLesson.length > 0
         ? perLesson.reduce((s, l) => s + Number(l.hours), 0)

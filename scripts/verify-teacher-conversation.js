@@ -21,7 +21,7 @@ async function main() {
   let labModel;
   let calls = 0;
   providers.resolveProviderConfig = async ({ purpose }) => {
-    assert(['course_context','schedule'].includes(purpose));
+    assert(['course_context','schedule','teaching_text'].includes(purpose));
     return { provider: 'moma', endpointId: 'kimi-k3', apiKey: 'synthetic' };
   };
   providers.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
@@ -52,6 +52,7 @@ async function main() {
   } });
   require('../src/main/ipc/v2/material.handlers').register(ipc, deps);
   require('../src/main/ipc/v2/schedule.handlers').register(ipc, deps);
+  require('../src/main/ipc/v2/design.handlers').register(ipc,deps);
   const basis = phase => ({ notebookId: notebook.id, phase });
   const read = async phase => (await send('getTeacherConversation', basis(phase))).data;
   const submit = async (phase, key, message, previous, extra = {}) => {
@@ -277,6 +278,35 @@ async function main() {
         await boundary.confirm(db,{...bp,turnId:after.revision,expectedStamp:after.stamp});
         const final=await boundary.read(db,bp);
         assert.deepEqual(final.confirmed.content.teachingPlan,plan);
+        const timing=require('../src/main/services/confirmed-timing.service').timing;
+        const signed={stage:'schedule',type:'schedule_table',confirmed:true,status:'confirmed',content:final.confirmed.content};
+        assert.equal(timing([signed],1,{minutesPerHour:60},{minutesPerHour:40}).minutesPerHour,45);
+        assert.equal(timing([{...signed,dirty:true}],1).minutesPerHour,0);
+        assert.equal(timing([{...signed,confirmed:false}],1).minutesPerHour,0);
+        assert.equal(timing([{...signed,content:{schedule:[{session:1,hours:2,durationMinutes:120}]}}],1).minutesPerHour,60);
+        assert.equal(timing([],1,{minutesPerHour:50}).minutesPerHour,50);
+        let prompt='';
+        labModel=()=>({chatJson:async ({userPrompt})=>{
+          prompt=userPrompt;
+          return JSON.stringify({teachingObjectives:{knowledge:['区分两类成本']},inClass:{phases:[5,10,25,5].map((duration,i)=>({
+            duration,name:['导入','讲解','实操','复核'][i],teacherActivity:'核对分母',studentActivity:'独立计算'}))}});
+        }});
+        const row=final.confirmed.content.schedule[0];
+        const generation=await send('generateDesign',{notebookId:nb.id,
+          lessonMeta:require('../src/main/ipc/v2/autopath.handlers').lessonFormFromRow(row)});
+        assert(generation.success,generation.error);
+        assert.match(prompt,/1 学时 = 45 分钟/);
+        assert.match(prompt,/学员实操 25 分钟/);
+        assert.doesNotMatch(prompt,/理论 0.5 \+ 实践 0.5/);
+        assert.match(prompt,/40分/);
+        assert.match(prompt,/不可计算/);
+        const savedDesign=(await db.listArtifacts({notebookId:nb.id,type:'design_doc'}))[0];
+        assert(savedDesign && !savedDesign.confirmed);
+        assert.equal(savedDesign.content.inClass.phases.length,4);
+        assert.equal(savedDesign.content.lessonMeta.practiceMinutes,25);
+        assert.equal(require('../src/main/services/lesson-facts.service').extractLessonFacts(savedDesign.content).totalMinutes,45);
+        console.log('PASS confirmed 45-min blueprint to design draft without PPT references, timing and answers');
+
         assert.deepEqual(final.labs[0].checks.map(r=>r.expectedFen),[25,20,null,40]);
         const zip=new (require('jszip'))();
         zip.file('manifest.json',JSON.stringify(final.labs[0]));

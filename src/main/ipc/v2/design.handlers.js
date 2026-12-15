@@ -150,6 +150,10 @@ function register(ipcMain, getDeps) {
         console.warn('[v2:generateDesign] 读课程语境档案失败（回退表单字段）：', e.message);
       }
 
+      const timing = require('../../services/confirmed-timing.service').timing(allArtifacts,
+        payload.lessonMeta?.lessonNumber || payload.lessonNumber, notebook, { ...payload, totalHours: courseContext.totalHours });
+      Object.assign(courseContext, timing, { totalHours: timing.totalHours || courseContext.totalHours });
+      Object.assign(courseContext.units, { hoursPerSession: timing.hoursPerSession, minutesPerHour: timing.minutesPerHour });
       if (blueprint?.lesson.audience) courseContext.learnerProfile = blueprint.lesson.audience;
 
       // Phase-9.5：lessonMeta 必填（前端传来的本节信息）
@@ -314,6 +318,8 @@ function register(ipcMain, getDeps) {
         ? (_lessonNoOf(_overwriteArtifact) || await _smallestUnusedLesson(db, notebookId))
         : ((_formNo > 0 && !_usedNos.has(_formNo)) ? _formNo : await _smallestUnusedLesson(db, notebookId));
 
+      if (db.listArtifacts) Object.assign(courseContext, require('../../services/confirmed-timing.service')
+        .timing(await db.listArtifacts({ notebookId }), assignedLessonNumber, notebook, payload));
       const result = await designSvc.structureFromText({
         aiClient,
         courseName: payload.courseName || notebook.name || '课程',

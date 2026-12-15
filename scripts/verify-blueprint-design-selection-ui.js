@@ -26,7 +26,8 @@ async function main() {
         return {success:true};
       },
       listArtifacts:async()=>({success:true,data:[schedule,...designs.values()]}),
-      courseFlowIntakeCheckV2:async()=>({success:true,data:{items:[]}}),
+      understandTeacherRequestV2:async p=>({success:true,data:{kind:'answer',reply:'本节练习25分钟'}}),
+      courseFlowIntakeCheckV2:async()=>({success:true,data:{items:[{key:'pptRefs',blocking:false,ok:false,label:'缺课件参考'}]}}),
       saveScheduleV2:async({sourceReview,lessonEdit})=>{
         if(lessonEdit?.readOnly)return {success:true,data:{version:'fixture-v1'}};
         const {action,session,decisions}=sourceReview;reviews.push(sourceReview);
@@ -77,6 +78,13 @@ async function main() {
     assert(await box(1).isChecked());
     assert.equal(await page.getByTestId('flow-bp-sample').count(),0);
     assert.equal(await page.getByRole('button',{name:/进入第 \d+ 节配套材料/}).count(),0);
+    assert.equal(await page.getByText(/缺课件参考|尚无可审阅的正文/).count(),0);
+    const ask=page.getByLabel('与教学设计助手讨论');
+    await ask.fill('练习多少分钟？');
+    await page.getByRole('button',{name:'发送',exact:true}).click();
+    await page.getByText('本节练习25分钟').waitFor();
+    assert.equal(await ask.inputValue(),'');
+    assert.equal(await page.evaluate(()=>window.receipt.calls.length),1);
     await submit(1).click();
     await card(1).getByText('设计待确认',{exact:true}).waitFor();
     await page.locator('.revision-columns aside textarea').waitFor();

@@ -71,7 +71,7 @@ function courseFactsTextFor(nb, lessonNumber, artifacts = []) {
 //   不传（undefined）按非五段处理——五段时长建议只给广纺织课程，不强加给别的学校。
 function buildLessonContextText({ lessonMeta, scheduleData, designData, referenceMaterials, courseName, minutesPerHour, fivePhase = false }) {
   if (!minutesPerHour || minutesPerHour <= 0) {
-    throw new Error('buildLessonContextText: 缺少 minutesPerHour（请到「⓪ 备课空间 → 课程基本信息」填学校的"1 学时分钟数"）');
+    throw new Error('请在备课空间核对每学时分钟数。');
   }
   const lines = [];
 
@@ -723,9 +723,9 @@ function register(ipcMain, getDeps) {
       if (lessonHours <= 0) {
         return stop('LECTURE_PREPARATION_BLOCKED', 'lessonMeta 缺少 theoryHours + practiceHours（请确认本节课学时分配，不能为 0）');
       }
-      const lessonMinutesPerHour = Number(notebook?.minutesPerHour) || 0;
+      const { minutesPerHour: lessonMinutesPerHour } = require('../../services/confirmed-timing.service').timing(allArtifacts, _ln, notebook);
       if (lessonMinutesPerHour <= 0) {
-        return stop('LECTURE_PREPARATION_BLOCKED', '笔记本未设置"1 学时分钟数"（minutesPerHour）。请在创建/编辑笔记本时填写学校标准（如 40 / 45 / 50）。');
+        return stop('LECTURE_PREPARATION_BLOCKED', '尚未确认每学时分钟数，请在备课空间核对课时和课程蓝图。');
       }
       const preparation = await preparationService.prepareAsync({notebook,artifacts:allArtifacts,lessonNumber:_ln,sourceMaterials,speechOptions:payload.speechOptions});
       if (preparation.blocking.length) return stop('LECTURE_PREPARATION_BLOCKED', preparation.blocking.join('；'), { preparation });

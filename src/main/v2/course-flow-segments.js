@@ -111,7 +111,7 @@ function pptPayloadFromDb({ notebookId, lessonNumber, courseName, wf, notebook, 
   const w = wf || {};
   return {
     notebookId, lessonNumber, courseName: courseName || '课程',
-    templateKey: templateKey || 'reference', imageQuality: 'medium', mainAccentColor: '',
+    templateKey: templateKey || 'reference', textDraftOnly: false, imageQuality: 'medium', mainAccentColor: '',
     imageStylePreset: w.pptImageStylePreset || 'flat', styleMode: tm.resolvePptStyleMode(w, notebook || {}),
     externalReferences: (Array.isArray(refs) ? refs : []).map(({ imageBase64, ...x }) => x),   // eslint-disable-line no-unused-vars
   };
