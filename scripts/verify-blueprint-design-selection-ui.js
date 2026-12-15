@@ -18,6 +18,11 @@ async function main() {
     let reviewed=false;
     const option={materialId:'m2',materialName:'开放安排',locator:'段落2',chunkHash:'current-test-hash',excerpt:'新的适用日期为十一月三日。'};
     const api={
+      revisionSuggestV2:async p=>{
+        if(p.mode!=='question') throw Error('提问被误送到改稿流程');
+        if(p.instruction==='故障测试')return {success:false,error:'审核服务暂不可用'};
+        return {success:true,data:{reply:'实操共25分钟，占55.56%',coverage:{fields:28,segments:2,preparation:'已确认',blueprint:'ready'}}};
+      },
       revisionReadV2:async({lessonNumber})=>({success:true,data:{artifactId:100+lessonNumber,version:'v1',fields:[],findings:[]}}),
       confirmDesignV2:async({artifactId})=>{
         const d=designs.get(artifactId-100);
@@ -50,7 +55,7 @@ async function main() {
         }
         for(const lesson of args.lessonNumbers||[]){
           if((lesson===2&&!reviewed)||designs.has(lesson))continue;
-          designs.set(lesson,{id:100+lesson,type:'design_doc',stage:'design',status:'draft',confirmed:false,metadata:{lessonNumber:lesson},content:{lessonMeta:{lessonNumber:lesson}}});
+          designs.set(lesson,{id:100+lesson,type:'design_doc',stage:'design',status:'draft',confirmed:false,metadata:{lessonNumber:lesson},content:{lessonMeta:{lessonNumber:lesson},inClass:{phases:[{phase:"纠错",duration:"7分钟",studentActions:"圈出两个分母"}]}}});
         }
         const issues=args.lessonNumbers?.includes(2)&&!reviewed?[{lessonNumber:2,status:'failed',stage:'design',reason:'资料变更需核对'}]:[];
         setFlow(f=>({...f,rev:f.rev+1,requiredAction:{items:issues}}));return {success:true};
@@ -88,6 +93,20 @@ async function main() {
     await submit(1).click();
     await card(1).getByText('设计待确认',{exact:true}).waitFor();
     await page.locator('.revision-columns aside textarea').waitFor();
+    const question=page.locator('.revision-columns aside textarea').first();
+    const review=page.getByRole('button',{name:'先问助手',exact:true});
+    await question.fill('逐项检查，本轮只进行审核，不修改正文');
+    assert(await page.getByRole('button',{name:'起草整节修订'}).isDisabled());
+    await review.click();
+    await page.getByText('实操共25分钟，占55.56%').waitFor({timeout:4000});
+    assert.equal(await question.inputValue(),'');
+    assert(await page.getByText(/已读取 28 项正文/).isVisible());
+    assert(await card(1).getByText(/圈出两个分母/).isVisible());
+    await question.fill('故障测试');
+    await review.click();
+    await page.getByText('审核服务暂不可用').waitFor({timeout:4000});
+    assert.equal(await question.inputValue(),'故障测试');
+    await question.fill('');
     assert(await page.locator('.revision-columns').getByTestId('flow-bp-card-1').isVisible());
     assert.equal(await makeMaterials(page,1).count(),0);
     await card(1).getByRole('button',{name:'确认本节教学设计'}).click();

@@ -47,6 +47,12 @@ export function applyDraft(design, draft) {
   return d;
 }
 
+function PhasePreview({phase}) {
+  const entries = [['教师活动',phase?.teacherActions], ['学员活动',phase?.studentActions], ['设计意图',phase?.designIntent || phase?.evaluation]];
+  return <div className="review-phase">{entries.map(([name,value]) =>
+    typeof value==='string' && value.trim() ? <p key={name}><strong>{name}</strong>{value}</p> : null)}</div>;
+}
+
 export default function BlueprintLessonCard({ api, notebookId, row, design, problem, busy, onSaved, onContinue, onEditing }) {
   const ln = Number(row.session);
   const base = useMemo(() => draftOf(design && design.content), [design]);
@@ -93,18 +99,20 @@ export default function BlueprintLessonCard({ api, notebookId, row, design, prob
             {OBJ_KEYS.map(([k, label]) => (
               <label key={k} className="flow-row">
                 <span>{label}</span>
-                <input value={draft.obj[k]} onChange={(e) => setDraft((p) => ({ ...p, obj: { ...p.obj, [k]: e.target.value } }))} data-testid={`flow-bp-obj-${k}-${ln}`} placeholder="多条用「；」隔开" />
+                <textarea rows={2} className="review-objective" value={draft.obj[k]} onChange={(e) => setDraft((p) => ({ ...p, obj: { ...p.obj, [k]: e.target.value } }))} data-testid={`flow-bp-obj-${k}-${ln}`} placeholder="多条用「；」隔开" />
               </label>
             ))}
           </div>
           <div className="flow-card-sec">
             <div className="flow-card-sub">教学环节 <small>合计 {total} 分钟</small></div>
             {draft.phases.length ? draft.phases.map((p, i) => (
-              <div key={i} className="flow-row flow-row--phase">
+              <React.Fragment key={i}><div className="flow-row flow-row--phase">
                 <input value={p.phase} onChange={(e) => setDraft((d) => ({ ...d, phases: d.phases.map((x, j) => (j === i ? { ...x, phase: e.target.value } : x)) }))} data-testid={`flow-bp-phase-${ln}-${i}`} aria-label={`环节 ${i + 1} 名称`} />
                 <input className="flow-min" value={p.minutes} inputMode="numeric" onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setDraft((d) => ({ ...d, phases: d.phases.map((x, j) => (j === i ? { ...x, minutes: v } : x)) })); }} data-testid={`flow-bp-min-${ln}-${i}`} aria-label={`环节 ${i + 1} 分钟`} />
                 <span className="flow-unit">分钟</span>
               </div>
+              <PhasePreview phase={design.content.inClass.phases[i]} />
+              </React.Fragment>
             )) : <div className="flow-hint">这份设计没有分环节</div>}
           </div>
           <label className="flow-row">
