@@ -1,3 +1,4 @@
+const execution = require('../../services/teacher-execution.service');
 const svc = require('../../services/artifact-revision.service');
 const review = require('../../services/batch-review.service');
 const { readRevisionEvidence } = require('../../services/revision-evidence.service');
@@ -109,7 +110,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:revisionRead', wrap(async ({ db }, p) => {
     const { notebook, artifacts, artifact: a } = await svc.read(db, p);
     const findings = currentFindings(p, notebook, artifacts, a);
-    return { artifactId: a.id, version: svc.version(a), fields: revisionFields(p.stage, a.content), findings,
+    return { artifactId: a.id, basis:execution.basis({notebook,artifacts},p), version: svc.version(a), fields: revisionFields(p.stage, a.content), findings,
       evidence: readRevisionEvidence(p.stage, p.lessonNumber, notebook, artifacts),
       checked: Boolean(review.STAGE_TYPE[p.stage]), history: (a.metadata?.teacherRevisions || [])
         .filter(record => p.stage !== 'ppt' || !isPptNote(record.path || [])) };
@@ -117,6 +118,7 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:revisionSuggest', wrap(async ({ db }, p) => {
     if (!p.version) throw new Error('缺少正文版本，请刷新');
     const { artifact: a, notebook, artifacts } = await svc.read(db, p);
+    execution.assertBasis({notebook,artifacts},p);
     const question = p.mode === 'question';
     const screenshotText = require('../../services/conversation-screenshot.service').clean(p.screenshotText);
     const batch = p.mode === 'findings' || p.mode === 'whole' || p.mode === 'screenshot';
@@ -159,7 +161,7 @@ function register(ipcMain, getDeps) {
     if (!client) throw new Error('尚未配置生成模型');
     if (question) {
       const { preparation, audit } = require('../../services/revision-audit.service');
-      const prep = preparation(notebook, artifacts);
+      const prep = await preparation(notebook, artifacts, db, p.notebookId);
       const blueprintEvidence = readRevisionEvidence(p.stage, p.lessonNumber, notebook, artifacts, true);
       const whole = /全部|整节|逐项|完整|全稿|全文|所有环节/.test(instruction);
       const result = await audit(client, {
@@ -171,8 +173,8 @@ function register(ipcMain, getDeps) {
       });
       const latest = await svc.read(db,p);
       const now = readRevisionEvidence(p.stage,p.lessonNumber,latest.notebook,latest.artifacts,true);
-      const current = preparation(latest.notebook,latest.artifacts);
-      if (JSON.stringify(now)!==JSON.stringify(blueprintEvidence) || prep.version!==current.version || prep.state!==current.state)
+      const current = await preparation(latest.notebook,latest.artifacts,db,p.notebookId);
+      if (JSON.stringify(now)!==JSON.stringify(blueprintEvidence) || prep.version!==current.version || prep.state!==current.state || prep.text!==current.text)
         throw Error('审核期间上游依据发生变化，请刷新后重新提问。正文未改动。');
       return { ...result, version:p.version };
     }
@@ -240,11 +242,18 @@ function register(ipcMain, getDeps) {
   }));
   ipcMain.handle('v2:revisionApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => {
     if (!p.version) throw new Error('缺少正文版本，请刷新');
-    const { artifact: a } = await svc.read(db, p);
+    if (p.mode==='question' || p.readOnly) throw Error('只读审核不能写入正文');
     const changes = p.changes === undefined ? [{ path: p.path, text: p.text }] : p.changes;
     if (!Array.isArray(changes) || !changes.length || changes.length > 40 ||
         new Set(changes.map(change => JSON.stringify(change?.path))).size !== changes.length)
       throw new Error('修改清单无效或含重复位置');
+    const op = execution.operation(p,changes);
+    const state = await svc.read(db,{...p,version:undefined});
+    const a=state.artifact;
+    execution.assertBasis(state,p);
+    const prior=execution.replay(a,op,p);
+    if(prior) return prior;
+    if (svc.version(a)!==p.version || Number(a.id)!==Number(p.artifactId)) throw Error('正文已变化，请刷新审阅内容后重新修改');
     let content = a.content;
     const records = [];
     const fields = revisionFields(p.stage, a.content);
@@ -263,10 +272,14 @@ function register(ipcMain, getDeps) {
     }
     // Mark dependencies first: failure must not leave changed content with clean downstreams.
     if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(Number(p.notebookId), p.stage, 'teacher-single-revision');
-    await db.updateArtifact(a.id, { content, confirmed: false, status: 'edited', metadata: { ...a.metadata, teacherRevisions: [...(a.metadata?.teacherRevisions || []), ...records] } }, { expectedRevision: p.version });
+    await db.updateArtifact(a.id, { content, confirmed: false, status: 'edited', metadata: { ...a.metadata, teacherWrite:op ? {...op,contentHash:execution.hash(content)} : null, teacherRevisions: [...(a.metadata?.teacherRevisions || []), ...records] } }, { expectedRevision: p.version });
+    const readback=await svc.read(db,{...p,version:undefined});
+    if (readback.artifact.id!==a.id) throw Error('草稿已被替换，请刷新核对');
+    execution.assertBasis(readback,p);
+    const receipt=execution.verified(readback.artifact,content,p.version);
     try { if (typeof syncWorkflowStageAvailability === 'function') await syncWorkflowStageAvailability(Number(p.notebookId)); }
-    catch (_) { return { saved: true, message: '修改已保存，下游已标记需重看；流程状态刷新失败，请刷新课程后再确认。' }; }
-    return { saved: true, message: '修改已保存，需重新确认；下游已标记需重看。' };
+    catch (_) { return { saved: true, receipt, message: '修改已保存，下游已标记需重看；流程状态刷新失败，请刷新课程后再确认。' }; }
+    return { saved: true, receipt, message: '修改已保存，需重新确认；下游已标记需重看。' };
   }));
 }
 module.exports = { register };

@@ -159,7 +159,7 @@ async function chat(db, p, client, runtime = {}) {
   if (now.session) await db.updateArtifact(now.session.id, { content }, { expectedRevision: version(now.session) });
   else await db.createArtifact({ notebookId: now.notebookId, type: 'micro_planner_session', stage: 'video', title: `第${now.lessonNumber}节微课策划对话`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: now.lessonNumber } });
   const persisted = await read(db, p);
-  if (agentResult?.edited && (!persisted.session || persisted.session.content?.draft?.id !== agentResult.draft.id ||
+  if (agentResult?.edited && (!persisted.session || !require('node:util').isDeepStrictEqual(persisted.session.content?.draft,JSON.parse(JSON.stringify(agentResult.draft))) ||
       (proposal && persisted.session.content?.proposal?.id !== proposal.id)))
     throw Error('未读回本轮修改的片头草稿，请重新读取后核对。');
   return publicState(persisted);
@@ -177,8 +177,11 @@ async function apply(db, p) {
     metadata: { ...s.target.metadata, lessonNumber: s.lessonNumber, microPlannerProposalId: proposal.id } }, { expectedRevision: s.targetVersion });
   else artifact = await db.createArtifact({ notebookId: s.notebookId, type: 'video_prompt', stage: 'video', title: `第${s.lessonNumber}节微课片头：${content.videoTopic}`, content, confirmed: false, status: 'draft', metadata: { lessonNumber: s.lessonNumber, microPlannerProposalId: proposal.id } });
   const artifactId = s.target?.id || artifact?.id;
+  const saved=(await read(db,p)).target;
+  if (saved?.id!==artifactId || saved.metadata?.microPlannerProposalId!==proposal.id) throw Error('候选未能核实，请重新读取微课正文。');
+  const receipt=require('./teacher-execution.service').verified(saved,JSON.parse(JSON.stringify(content)),s.targetVersion);
   // Re-read result is the receipt even if an old dialog remains open.
   await db.updateArtifact(s.session.id, { content: { ...s.session.content, proposal: { ...proposal, plan: adoptedPlan, appliedArtifactId: artifactId }, previousPlan: s.target?.content || null } }, { expectedRevision: version(s.session) });
-  return { artifactId, message: '已保存为本节微课片头草稿，请回到课程审阅并确认。' };
+  return { artifactId, receipt, message: '已保存为本节微课片头草稿，请回到课程审阅并确认。' };
 }
 module.exports = { read, publicState, chat, apply, validatePlan, toVideo };

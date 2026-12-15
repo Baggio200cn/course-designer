@@ -43,6 +43,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const [proposal, setProposal] = useState(null);
   const [turns, setTurns] = useState([]);
   const [asking, setAsking] = useState('');
+  const retry = React.useRef(null);
   const responseRef = React.useRef(null);
   const key = JSON.stringify([notebookId,stage,lessonNumber,data?.artifactId,data?.version]);
   const visibleTurns = turns.filter(t => t.key === key);
@@ -55,7 +56,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const field = data?.fields.find(f => same(f.path, selected));
   const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction, setInstruction);
   async function call(method, extra = {}) {
-    const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version }), ...extra });
+    const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version, basis:data?.basis }), ...extra });
     if (!result?.success) throw new Error(result?.error || '请求失败，请重试');
     return result.data;
   }
@@ -142,11 +143,14 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   async function applyChanges(payload) {
     setBusy(true); setError('');
     try {
-      const result = await call('revisionApplyV2', payload);
+      const signature=JSON.stringify([key,payload]);
+      if(retry.current?.signature!==signature) retry.current={signature,id:globalThis.crypto?.randomUUID?.() || 'apply-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
+      const result = await call('revisionApplyV2', {...payload,operationId:retry.current.id});
+      if (data.basis && !result.receipt?.verified) throw Error('保存状态待核对，请刷新后检查正文。');
       const fresh=await call('revisionReadV2');
       setData(fresh); setSelected(null); setPreview(false); setTurns([]); setObserved('');
       const expected=payload.changes || [payload];
-      if (fresh.artifactId!==data.artifactId || fresh.version===data.version ||
+      if ((result.receipt && result.receipt.version!==fresh.version) || fresh.artifactId!==data.artifactId || fresh.version===data.version ||
           !expected.every(change=>fresh.fields.some(field=>same(field.path,change.path) && field.text===change.text)))
         throw Error('未读回本次修改的完整正文，请核对当前版本。');
       setSaved(result.message); setProposal(null);

@@ -39,7 +39,14 @@ async function run(db, name) {
     const p = { ...scope, version: r.data.version, artifactId: a.id, path: ['text'], text: 'teacher revised' };
     assert.equal((await call('Apply', { ...p, path: ['__proto__', 'polluted'] })).success, false);
     assert.equal((await call('Apply', { ...p, notebookId: nb.id + 1 })).success, false);
-    assert.equal((await call('Apply', p)).success, true);
+    const view=(await call('Read',scope)).data;
+    const approved={...p,basis:view.basis,operationId:'test-operation-'+stage};
+    const first=await call('Apply',approved);
+    assert(first.data?.receipt?.verified,'missing verified write receipt: '+JSON.stringify(first));
+    const again=await call('Apply',approved);
+    assert(again.data?.replayed,'retry did not recover original receipt');
+    assert.equal((await call('Apply',{...approved,text:'different'})).success,false);
+    assert.equal((await call('Apply',{...approved,mode:'question'})).success,false);
     assert.equal((await call('Apply', p)).success, false, 'stale version cannot overwrite');
     const after = await db.getArtifactById(a.id);
     assert.equal(after.content.text, 'teacher revised'); assert.equal(after.confirmed, false);

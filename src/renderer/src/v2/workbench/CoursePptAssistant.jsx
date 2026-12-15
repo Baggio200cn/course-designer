@@ -64,7 +64,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
         try {
           const source = await request('revisionReadV2', { lessonNumber });
           if (Number(source.artifactId) !== Number(lesson.artifactId)) throw new Error('课件版本已变化，请刷新清单后重试。');
-          const scope = { lessonNumber, artifactId: source.artifactId, version: source.version };
+          const scope = { lessonNumber, artifactId: source.artifactId, version: source.version, basis:source.basis, operationId:globalThis.crypto?.randomUUID?.() };
           const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction+'\n已确认的理解：'+understood });
           update(lessonNumber, { ...result, scope, instruction: usedInstruction,
             state: result.changes.length ? 'ready' : result.pending.length ? 'pending' : 'clear',
@@ -89,7 +89,8 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
       for (const [id, result] of ready) {
         const changes = result.changes.filter((_, index) => result.checked.includes(index)).map(({ path, text }) => ({ path, text }));
         try {
-          await request('revisionApplyV2', { ...result.scope, changes });
+          const saved=await request('revisionApplyV2', { ...result.scope, changes });
+          if (result.scope.basis && !saved?.receipt?.verified) throw Error('保存状态待核对，请刷新课件。');
           update(id, { ...result, state: 'saved', checked: [] });
           applied += 1;
         } catch (error) {
