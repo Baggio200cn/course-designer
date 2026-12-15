@@ -1,0 +1,10 @@
+.design-planning{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;margin:16px 0;line-height:1.7}
+.design-planning section{background:white;border:1px solid #dbe6ea;border-radius:14px;padding:18px;min-width:0;overflow-wrap:anywhere;max-height:64vh;overflow:auto}
+.design-planning h3{margin:0 0 14px;font-size:17px;color:#173941}
+.design-planning textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border-radius:10px;border:1px solid #bacfd4;resize:vertical}
+.design-discussion{max-height:32vh;overflow:auto}
+.design-discussion p{white-space:pre-wrap;background:#f4f8fa;padding:12px;border-radius:12px;margin:0 0 12px}
+.design-discussion .teacher{margin-left:10%;background:#e3f4ee}
+.design-planning li{margin:8px 0}
+.design-planning button{margin:6px 8px 0 0}
+@media(max-width:800px){.design-planning{grid-template-columns:1fr}}

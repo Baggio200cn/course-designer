@@ -471,7 +471,9 @@ function createV2Runtime(deps = {}) {
           perLessonBreakdown: lectureData.perLessonMode ? (lectureData.perLessonStats?.lessonNarrationBreakdown || []) : [],
           // 2026-08-18 审计固化：素材池全文进质检（数字锚点反编造检查的对账依据）
           materialsText: (bundle.notebook?.courseMaterials || []).map((f) => String(f?.text || '')).join('\n'),
-          minutesPerHour: Number(bundle.notebook?.minutesPerHour) || 45,
+          minutesPerHour: require('../services/confirmed-timing.service').timing(
+            typeof db.listArtifacts === 'function' ? await db.listArtifacts({notebookId:safeNotebookId, type:'schedule_table'}) : [],
+            lectureData?.activeLessonNumber, bundle.notebook || {}).minutesPerHour,
         });
         return {
           success: true,

@@ -308,6 +308,8 @@
     "v2:lectureAddSource": {
       "file": "src/main/ipc/v2/lecture-preparation.handlers.js",
       "markers": [
+        "\\bresolveProviderConfig\\",
+        "\\bcreateAiClientByConfig",
         "\\bextractWebText\\b|web-e"
       ]
     },

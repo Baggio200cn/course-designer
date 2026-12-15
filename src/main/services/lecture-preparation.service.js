@@ -126,7 +126,7 @@ function buildPreparation({ notebook, artifacts, lessonNumber, speechOptions, so
     artifactId: blueprint.artifact.id, version: blueprint.version, pointIds: blueprint.lesson.points.map(point => point.id),
   };
   const sourceVersions = {
-    timingBasis: hash([timingBasis, notebook?.minutesPerHour]),
+    timingBasis: hash([timingBasis, require('./confirmed-timing.service').timing(artifacts, lessonNumber, notebook).minutesPerHour]),
     blueprintVersion: hash(blueprint ? [blueprint.artifact.id, blueprint.version] : null),
     courseFacts: lineage.courseFactsHash,
     context: hash([notebook?.name, lineage.contextHash, lineage.rulesHash]),

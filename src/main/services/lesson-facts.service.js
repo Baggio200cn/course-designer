@@ -27,13 +27,13 @@ function extractLessonFacts(design) {
   const phaseSum = phaseMins.reduce((s, n) => s + n, 0);
 
   // 每节分钟：优先用"合计能被 totalHours 整除"反推(40/45)，否则默认空
-  let minutesPerHour = null;
-  if (totalHours && phaseSum) {
+  let minutesPerHour = Number(lm.minutesPerHour)>0 ? Number(lm.minutesPerHour) : null;
+  if (!minutesPerHour && totalHours && phaseSum) {
     if (Math.abs(phaseSum - totalHours * 40) <= 2) minutesPerHour = 40;
     else if (Math.abs(phaseSum - totalHours * 45) <= 2) minutesPerHour = 45;
   }
-  const totalMinutes = (totalHours && minutesPerHour) ? totalHours * minutesPerHour : (phaseSum || null);
-  const phasesConsistent = !!(totalHours && minutesPerHour); // 合计与总时长自洽
+  const totalMinutes = Number(lm.durationMinutes)>0 ? Number(lm.durationMinutes) : (totalHours && minutesPerHour) ? totalHours * minutesPerHour : (phaseSum || null);
+  const phasesConsistent = !!(totalHours && minutesPerHour && phaseSum && Math.abs(phaseSum-totalMinutes)<=2); // 合计与总时长自洽
 
   // 考核口径：从 design.assessment / components 抽取 [{item, weight}]
   const rawAssess = Array.isArray(d.assessment) ? d.assessment
@@ -58,7 +58,7 @@ function extractLessonFacts(design) {
 function buildFactsPromptBlock(facts) {
   if (!facts || !facts.hasFacts) return '';
   const lines = ['## 本节权威事实（来自教师教学设计，下方数字一律照用，严禁改动/编造）'];
-  if (facts.totalHours) lines.push(`- 学时：${facts.totalHours} 节${facts.totalMinutes ? `（约 ${facts.totalMinutes} 分钟）` : ''}`);
+  if (facts.totalHours) lines.push(`- 学时：${facts.totalHours} 学时${facts.totalMinutes ? `（约 ${facts.totalMinutes} 分钟）` : ''}`);
   if (facts.assessment && facts.assessment.length) {
     lines.push('- 考核口径：' + facts.assessment.map((a) => `${a.item}${a.weight != null ? ` ${a.weight}%` : ''}`).join('、'));
   }

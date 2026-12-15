@@ -588,12 +588,16 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
   // T8 修复（2026-05-17）：1 学时 = N 分钟由老师按学校标准配置，无兜底（H14 反模板化）
   const minutesPerHour = Number(courseContext.minutesPerHour) || 0;
   if (minutesPerHour <= 0) {
-    return { success: false, error: '缺少"1 学时分钟数"（minutesPerHour）。请到「⓪ 备课空间 → 课程基本信息」填写学校标准（如 40 / 45 / 50），选学校预设可一次带出。' };
+    return { success: false, error: '尚未确认每学时分钟数。请在备课空间告诉助手每学时多少分钟，确认后再核对课程蓝图。' };
   }
   const scheduleRow = scheduleData?.schedule?.find(row => Number(row.session) === Number(lessonMeta.lessonNumber));
   const scheduledMinutes = scheduleRow?.durationMinutes;
   const hasScheduledMinutes = Number.isSafeInteger(scheduledMinutes) && scheduledMinutes > 0;
   const totalMin = hasScheduledMinutes ? scheduledMinutes : hourCheck.total * minutesPerHour;
+  const approved = scheduleData?.teachingPlan?.lessons?.find(l=>Number(l.session)===Number(lessonMeta.lessonNumber));
+  const practiceMinutes = approved?.activities?.filter(a=>a.kind==='practice').reduce((sum,a)=>sum+Number(a.minutes),0);
+  const allocation = Number.isFinite(practiceMinutes) && approved.minutes===totalMin
+    ? `本节共 ${totalMin} 分钟，其中学员实操 ${practiceMinutes} 分钟。严格按已确认蓝图逐项保留活动时长，不按学时平均拆分。` : '';
 
   const ctxLines = [
     `课程名称：${courseName}`,
@@ -604,7 +608,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     `本节主题：${lessonMeta.topic}`,
     lessonMeta.chapter ? `对应章节：${lessonMeta.chapter}` : '',
     lessonMeta.weekRange ? `周次范围：${lessonMeta.weekRange}` : '',
-    `本节学时：理论 ${hourCheck.theory} + 实践 ${hourCheck.practice} = ${hourCheck.total} 学时${hasScheduledMinutes ? `（进度表指定本节实际时长：${totalMin} 分钟）` : `（按 1 学时 = ${minutesPerHour} 分钟换算 = ${totalMin} 分钟）`}`,
+    allocation || `本节学时：理论 ${hourCheck.theory} + 实践 ${hourCheck.practice} = ${hourCheck.total} 学时${hasScheduledMinutes ? `（进度表指定本节实际时长：${totalMin} 分钟）` : `（按 1 学时 = ${minutesPerHour} 分钟换算 = ${totalMin} 分钟）`}`,
     `⚠ 重要：本课程 1 学时 = ${minutesPerHour} 分钟（学校标准，不要假设 45 或 90）`,
     fivePhase
       ? '⚠ 本设计仅覆盖【这一节课】，不要写整门课的内容！教学目标 / 重难点 / 5 段法 / 考核都围绕本节展开。'
@@ -712,7 +716,7 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     materialBlock ? '' : null,
     '## 任务',
     `基于以上信息，生成【这一节课】（第 ${lessonMeta.lessonNumber || 1} 节「${lessonMeta.topic}」）的教学设计 JSON。`,
-    `本节总时长 ${hourCheck.total} 学时 ≈ ${totalMin} 分钟（理论 ${hourCheck.theory} + 实践 ${hourCheck.practice}）。`,
+    allocation || `本节总时长 ${hourCheck.total} 学时 ≈ ${totalMin} 分钟（理论 ${hourCheck.theory} + 实践 ${hourCheck.practice}）。`,
     '',
     '严格遵守：',
     '- 本设计仅覆盖【本节课】，不要写整学期内容',
@@ -770,6 +774,9 @@ async function generate({ aiClient, courseName, lessonMeta = {}, scheduleData = 
     fivePhase,   // 2026-09-28：非广纺织课程保留 AI 自拟环节，不再重排成 5 段
     candidateAuthority,
   });
+  if (allocation) {
+    Object.assign(design.lessonMeta,{minutesPerHour,durationMinutes:totalMin,practiceMinutes});
+  }
   if (candidateAuthority && nextTitle) {
     const next = `下一节课为《${nextTitle}》。`;
     if (!design.postClass.feedback.includes(nextTitle)) design.postClass.feedback = [design.postClass.feedback, next].filter(Boolean).join('\n');

@@ -3,6 +3,7 @@ import VisualSampleReviewPanel from '../workbench/VisualSampleReviewPanel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import LessonSourceReview from './LessonSourceReview';
 import LessonBlueprintEditor from './LessonBlueprintEditor';
+import DesignPlanning from './DesignPlanning';
 import RevisionReview from '../workbench/RevisionReview';
 import BlueprintLessonCard from './BlueprintLessonCard';
 import { actionItemText } from './flow-labels';
@@ -53,16 +54,16 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
     for (const it of items) if (it && typeof it === 'object' && it.lessonNumber) m.set(Number(it.lessonNumber), actionItemText(it));
     return m;
   }, [flow.requiredAction]);
-  const todo = check ? (check.items || []).filter((i) => i.blocking === false && !i.ok) : [];
+  const todo = check ? (check.items || []).filter((i) => i.blocking === false && !i.ok && i.key !== 'pptRefs') : [];
   const available = flow.plan?.firstLessonOnly ? lessons.filter(ln => ln === 1) : lessons;
   const selected = selection === null ? available.slice(0, 1) : available.filter(ln => selection.includes(ln));
   const active = available.includes(activeLesson) ? activeLesson : available[0];
   const currentRow = data.rows.find(row => Number(row.session) === active);
   const design = data.designs.get(active);
-  const generate = async lessonNumbers => {
+  const generate = async (lessonNumbers, text = '') => {
     setErr('');
     try {
-      const result = await act('reviseBlueprint', { lessonNumbers, generateMissing: true });
+      const result = await act('reviseBlueprint', { lessonNumbers, generateMissing: true, ...(text ? { text } : {}) });
       if (!result?.success) throw new Error(result?.error || '未能开始制作，请重试。');
     } catch (error) { setErr(error.message); }
   };
@@ -116,7 +117,6 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
           <strong>制作这节课前还需补充</strong>
           <ul className="flow-list">{todo.map((i) => <li key={i.key}>{i.label}：{(i.missing || []).join('；')}</li>)}</ul>
           <span className="flow-actions">
-            {todo.some((i) => i.key === 'pptRefs') ? <button type="button" className="wb-btn sm" onClick={onGoRefs} data-testid="flow-go-refs-bp">去补课件参考</button> : null}
             {todo.some((i) => i.key === 'homework') ? <button type="button" className="wb-btn sm" onClick={onGoSchedule}>去进度表补作业次数</button> : null}
           </span>
         </div>
@@ -146,7 +146,10 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
           </div>;
         })}
       </div>
-      {currentRow && <RevisionReview key={`${notebookId}:${active}`} embedded api={api} notebookId={notebookId}
+      {currentRow && !design && <DesignPlanning key={notebookId+':'+active+':'+data.version}
+        api={api} notebookId={notebookId} row={currentRow} schedule={data.schedule.content}
+        disabled={busy||running||editing||!!data.editVersion} generate={generate}/>}
+      {currentRow && design && <RevisionReview key={`${notebookId}:${active}`} embedded api={api} notebookId={notebookId}
         stage="design" lessonNumber={active} refreshToken={`${flow.rev}:${design?.updatedAt || design?.id || ''}`} disabled={busy || running || editing || !design} onSaved={reload}>
         <BlueprintLessonCard api={api} notebookId={notebookId} row={currentRow} design={design} problem={problems.get(active)}
           busy={busy || running} onEditing={setEditing} onContinue={startLesson} onSaved={reload} />
