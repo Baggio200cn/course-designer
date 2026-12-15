@@ -323,6 +323,7 @@ function register(ipcMain, getDeps) {
         const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
         const result=await archiveConfirmedArtifact({ db, notebookId, stage:'video', artifactId });
         archived=result?.ok===true;
+        if(!archived)console.warn('[course-check] archive_failure video');
       } catch(e) { console.warn('[auto-archive] video 归档未完成：'+e.message); }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'video', artifactId, channel: 'v2:confirmMicroVideo' });

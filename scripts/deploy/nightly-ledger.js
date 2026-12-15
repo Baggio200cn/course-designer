@@ -54,7 +54,9 @@ function digestJournal(text) {
     clusters.set(key, c);
   }
   const top = [...clusters.values()].sort((a, b) => b.n - a.n).slice(0, 8);
-  return { total: lines.length, errorLines: [...clusters.values()].reduce((s, c) => s + c.n, 0), clusters: top, restarts: Math.max(0, pids.size - 1), failedUnits };
+  const loop=require('./course-improvement');
+  const events=lines.map(loop.fromJournal).filter(Boolean);
+  return { ...(events.length?{courseChecks:loop.summarize(events)}:{}), total: lines.length, errorLines: [...clusters.values()].reduce((s, c) => s + c.n, 0), clusters: top, restarts: Math.max(0, pids.size - 1), failedUnits };
 }
 
 const LEDGER_VERSION = 3;

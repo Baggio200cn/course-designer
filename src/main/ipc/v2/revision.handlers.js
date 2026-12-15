@@ -75,7 +75,13 @@ async function requestBatchSuggestion(client, systemPrompt, userPrompt, validate
 function register(ipcMain, getDeps) {
   const wrap = fn => async (_event, p = {}) => {
     try { return { success: true, data: await fn(getDeps(), p) }; }
-    catch (e) { return { success: false, error: e.message }; }
+    catch (e) {
+      const kind=/未能核对写入|草稿已被替换/.test(e.message) ? 'write_unverified'
+        : /没有收到可阅读的审核答复/.test(e.message) ? 'audit_format'
+        : /正文已变化|本轮依据有变化/.test(e.message) ? 'scope_conflict' : null;
+      if(kind && Object.hasOwn(svc.TYPES,p.stage)) console.warn('[course-check]',kind,p.stage);
+      return { success: false, error: e.message };
+    }
   };
   const units=require('../../services/stage-unit-review.service');
   ipcMain.handle('v2:stageUnitRead',wrap(({db},p)=>units.readStageUnits(db,p)));

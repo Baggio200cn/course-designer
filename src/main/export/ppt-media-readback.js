@@ -29,6 +29,7 @@ async function verify(file,log) {
     }
     for(const hash of images) {
       const index=hashes.indexOf(hash);
+      if(index<0)console.warn('[course-check] media_missing ppt');
       if(index<0)throw Error('第 '+n+' 页导出配图与制作时的图片不一致，请核对后重新导出。');
       hashes.splice(index,1); count++;
     }
