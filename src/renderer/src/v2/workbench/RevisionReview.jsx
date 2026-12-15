@@ -56,7 +56,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const field = data?.fields.find(f => same(f.path, selected));
   const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction, setInstruction);
   async function call(method, extra = {}) {
-    const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version, basis:data?.basis }), ...extra });
+    const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version, ...(data?.basis ? {basis:data.basis} : {}) }), ...extra });
     if (!result?.success) throw new Error(result?.error || '请求失败，请重试');
     return result.data;
   }
@@ -145,7 +145,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     try {
       const signature=JSON.stringify([key,payload]);
       if(retry.current?.signature!==signature) retry.current={signature,id:globalThis.crypto?.randomUUID?.() || 'apply-'+Date.now()+'-'+Math.random().toString(36).slice(2)};
-      const result = await call('revisionApplyV2', {...payload,operationId:retry.current.id});
+      const result = await call('revisionApplyV2', data.basis ? {...payload,operationId:retry.current.id} : payload);
       if (data.basis && !result.receipt?.verified) throw Error('保存状态待核对，请刷新后检查正文。');
       const fresh=await call('revisionReadV2');
       setData(fresh); setSelected(null); setPreview(false); setTurns([]); setObserved('');
