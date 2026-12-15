@@ -18,12 +18,14 @@ async function main() {
     id: 'original', fileName: '证据核对.md', tags: ['content'], text: '定位原文，使用适用日期区分公告和转载，并提交可复核的结论。',
   }] });
   let failNext = false;
+  let labModel;
   let calls = 0;
   providers.resolveProviderConfig = async ({ purpose }) => {
     assert(['course_context','schedule'].includes(purpose));
     return { provider: 'moma', endpointId: 'kimi-k3', apiKey: 'synthetic' };
   };
   providers.createAiClientByConfig = () => ({ chatJson: async ({ userPrompt }) => {
+    if(labModel)return labModel().chatJson({userPrompt});
     calls++;
     if (failNext) { failNext = false; throw Error('模拟服务超时'); }
     const value = JSON.parse(userPrompt);
@@ -204,11 +206,14 @@ async function main() {
   }
   console.log('PASS empty delivery repair, saved body and skill, replay, bounded failure and previous draft protection');
   {
+    assert.throws(()=>guard.checkRequest('请写入教师参考答案','作答需匹配教师参考答案'),/缺少/);
+    assert.throws(()=>guard.checkRequest('补全算式和教师参考答案',{teacherAnswer:'2000÷50=20'}),/复算不符/);
+    guard.checkRequest('补全算式和教师参考答案',{teacherAnswer:'2000÷50=40'});
     const service=require('../src/main/services/preparation-purpose.service');
     const writes=require('../src/main/services/course-material-write.service');
-    const record={id:'original',fileName:'驭课测试-课堂调用记录.txt',kind:'其他',tags:[],text:'课堂合成数据，100次调用总费用2000分，成功80次。另作对照，分别成功50次和0次。失败计费仅作教学假设。'};
+    const record={id:'original',fileName:'驭课测试-课堂调用记录.txt',kind:'其他',tags:[],text:'教师工作坊（课堂合成数据）\n\n本节45分钟，零编程基础教师，比较两类成本。\n\n同一批100次调用共计2000分，成功80次，失败也计费。每次调用成本为20分，每次成功成本为25分。\n\n典型误区是两次都除以调用次数，圈出分母并解释原因。\n\n对照练习中总费用和调用次数不变，成功改为50次，然后改为0次。没有成功结果时不能计算单位成功成本。'};
     const draft={audience:'零编程基础教师',goal:'区分两类成本',boundaries:'不讲编程',totalHours:1,minutesPerHour:45,hoursPerSession:1};
-    const materialDraft='导入5分钟，讲解10分钟，实操25分钟，验收5分钟。2000分÷80次=25分/次，2000分÷50次=40分/次，零成功不可计算。';
+    const materialDraft='两类成本定义：每次调用成本指平均每次请求的费用，用于核算流量，每次成功成本为每次有效结果的平均费用，用于核算有效产出。\n导入5分钟，讲解10分钟，实操25分钟，验收5分钟。2000分÷80次=25分/次，2000分÷50次=40分/次，零成功不可计算。';
     const result={draft,materialDraft,points:[],reply:'教学安排',purposeSuggestions:[{id:'original',purposes:['content','example'],reason:'有课堂合成数据供学员复算'}]};
     for(const old of [false,true]){
       const nb=await db.createNotebook({name:'对话确认资料用途',courseMaterials:[record]});
@@ -243,6 +248,56 @@ async function main() {
         assert.match(records[0].excerpt,/课堂调用记录/,stage);
         assert.match(records[0].excerpt,/讲内容/,stage);
         assert.match(records[0].excerpt,/40分/,stage);
+      }
+      if(old){
+        const bp={...req,phase:'blueprint'};
+        const start=await boundary.read(db,bp);
+        const titles=['AI调用两类成本的定义与适用场景','每次调用成本的计算逻辑','每次成功成本的计算逻辑与特殊规则','典型误区与纠错方法'];
+        labModel=()=>({chatJson:async()=>({reason:'调整活动',points:titles.map((title,i)=>({
+          title,id:'p'+(i+1),objective:title,sourceNumber:[2,3,5,4][i],difficulty:2,estimateMinutes:5,prerequisiteIds:[]})),
+          lessons:[{title:'成本课',minutes:45,activities:[5,5,5,7,8,10,5].map((minutes,i)=>({
+            kind:i<3?'explain':i===6?'review':'practice',minutes,pointIds:[[1],[2,3],[4],[4],[2,3],[2,3],[1,2,3,4]][i].map(n=>'p'+n),
+            evidence:i===5?'提交实验观察记录':'核对计算式'}))}]})});
+        const before=await submit('blueprint','lab-start-01','生成蓝图',start,{notebookId:nb.id});
+        assert.equal(before.turns.at(-1).status,'ready',before.turns.at(-1).error);
+        labModel=providers.createAiClientByConfig=()=>{throw Error('already signed evidence must not be regenerated')};
+        const edit='补足p1的教学依据，p4同时关联原始资料第3段和第5段，形成完整证据链。将三个计算案例的完整计算过程及教师参考答案写入蓝图对应教学环节。保留原有45分钟教学安排和25分钟实操练习。在实操环节增加一个交互式教学实验设计。保持总调用次数和总费用不变。暂不生成图片、视频或交互式实验成品。';
+        const after=await submit('blueprint','lab-patch-01',edit,before,{notebookId:nb.id});
+        assert.equal(after.turns.at(-1).status,'ready',after.turns.at(-1).error);
+        const plan=after.turns.at(-1).result.schedule.teachingPlan;
+        assert.deepEqual(plan.points.map(p=>p.title),titles);
+        assert(plan.points[0].preparationCitation.quote.includes('平均'));
+        assert.equal(plan.points[2].additionalSources[0].locator,'paragraph:3');
+        assert.equal(plan.points[2].source.locator,'paragraph:5');
+        const acts=plan.lessons[0].activities;
+        assert.equal(acts.filter(a=>a.kind==='practice').reduce((n,a)=>n+a.minutes,0),25);
+        assert.deepEqual(acts[5].cases.map(c=>c.perSuccess),[25,40,null]);
+        assert.match(acts[5].teacherAnswer,/40分/);
+        assert.deepEqual(after.labs,[]);
+        await boundary.confirm(db,{...bp,turnId:after.revision,expectedStamp:after.stamp});
+        const final=await boundary.read(db,bp);
+        assert.deepEqual(final.confirmed.content.teachingPlan,plan);
+        assert.deepEqual(final.labs[0].checks.map(r=>r.expectedFen),[25,20,null,40]);
+        const zip=new (require('jszip'))();
+        zip.file('manifest.json',JSON.stringify(final.labs[0]));
+        const archive=await require('jszip').loadAsync(await zip.generateAsync({type:'nodebuffer'}));
+        assert.deepEqual(Object.keys(archive.files),['manifest.json']);
+        const manifest=JSON.parse(await archive.file('manifest.json').async('string'));
+        assert.deepEqual(manifest,final.labs[0]);
+        const engine=require('../src/main/services/learning-lab.service');
+        assert.throws(()=>engine.costs(2000,100,101));
+        assert.equal(engine.costs(450,30,5).perSuccess,90);
+        const tampered=structuredClone(acts[5]);tampered.cases[1].perSuccess=20;
+        assert.throws(()=>require('../src/main/services/blueprint-delivery.service').normalize(tampered),/复算/);
+        const service=require('../src/main/services/blueprint-delivery.service');
+        let tries=0;
+        const generic=await service.revise({notebook:await db.getNotebookById(nb.id),prep:await db.getArtifactById(saved.confirmed.id)},
+          before.turns.at(-1).result.schedule,'请补充计算过程和教师参考答案',{
+            db,resolveProviderConfig:providers.resolveProviderConfig,createAiClientByConfig:()=>({chatJson:async()=>({answers:[
+              {activity:2,text:++tries===1?'2000÷50=20':'2000÷50=40'}]})})});
+        assert.equal(tries,2);
+        assert.equal(generic.schedule.teachingPlan.lessons[0].activities[1].teacherAnswer,'2000÷50=40');
+        console.log('PASS lesson 45/25, paragraph 3+5, signed lesson quote, answer replay, confirmed JOJO ZIP manifest');
       }
       assert(!service.usable({...m,materialIntakeReview:{excluded:true}}));
       assert(!service.usable({...m,webProvenance:{classification:'industry-context'}}));

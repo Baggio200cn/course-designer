@@ -68,6 +68,10 @@ function reviewedLesson(art, session) {
 function readVerifiedLesson(art, materials, session, index = indexMaterials(materials)) {
   const lesson = reviewedLesson(art,session);
   lesson.points = lesson.points.map(p => {
+    for(const source of p.additionalSources||[]){
+      if(inspect({...p,source},index).status!=='unchanged')
+        throw Object.assign(Error('第 '+session+' 节补充依据已变化，请核对 '+p.title+' '+source.locator),{code:'STALE_SOURCES'});
+    }
     const result = inspect(p,index);
     if (result.status === 'teacher') return p;
     if (result.status !== 'unchanged') throw Object.assign(Error('第 '+session+' 节的备课资料已变更，请在本节核对变更：'+p.title),{code:'STALE_SOURCES'});

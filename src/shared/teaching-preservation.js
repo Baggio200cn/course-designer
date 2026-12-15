@@ -41,6 +41,33 @@ function additions(request,body) {
   return [...equations(clauses.map(line=>line.split(/改为|改成/).at(-1)))].filter(([k])=>!next.has(k)).map(([,v])=>v);
 }
 function checkRequest(request,body){
+  const teacher=String(request||'').split('\n已确认的理解：')[0];
+  const explicit=teacher.split(/[。；\n]/).filter(line=>!/(?:不要|不必|不用|禁止|无需|删除|去掉|移除|不显示|不提供)/.test(line)).join('。');
+  if(/(?:补全|补充|写入|加入|添加|给出|列出|提供|新增).{0,50}(?:教师参考答案|教师答案|参考答案)/.test(explicit)){
+    const strings=[];
+    function visit(v,key){
+      if(typeof v==='string')strings.push((/^(answer|teacherAnswer|referenceAnswer)$/.test(key)?'参考答案：':'')+v);
+      else if(v&&typeof v==='object')Object.entries(v).forEach(([k,x])=>visit(x,k));
+    }
+    visit(body,'');
+    const answers=strings.join('\n').split(/(?:参考答案|教师答案|解答|答案)/).slice(1)
+      .map(s=>s.replace(/^[\s*#：:】\-]+/,'')).filter(s=>s&&!/^(?:[，。、；]|待补|待定|略(?:$|。)|暂无|需匹配|请自行|如下[：:]?$|为准|见附件)/.test(s)).join('\n');
+    if(!answers)rejectEdit('只写了作答要求，缺少实际参考答案');
+    if(/计算过程|算式|列式/.test(explicit)){
+      const actual=equations(answers);
+      if(!actual.size)rejectEdit('缺少完整计算算式和结果');
+      // Check only a standalone, exact, same-unit numeric equality. Leave
+      // intentional counterexamples, conversions and approximations for review.
+      for(const line of normalize(answers).split(/[\n。；]/)){
+        if(/错误|误区|反例|纠错|近似|约|舍入|保留小数/.test(line))continue;
+        const match=line.match(/^(?:算式[:：])?(\d+(?:\.\d+)?)([+×÷*\/-])(\d+(?:\.\d+)?)=(\d+(?:\.\d+)?)$/);
+        if(!match)continue;
+        const [,left,op,right,result]=match,a=Number(left),b=Number(right);
+        const computed={'+':a+b,'-':a-b,'×':a*b,'*':a*b,'÷':a/b,'/':a/b}[op];
+        if(!Number.isFinite(computed)||Math.abs(computed-Number(result))>1e-9)rejectEdit('复算不符 '+line);
+      }
+    }
+  }
   const missing=additions(request,body);
   if(missing.length) rejectEdit('正文缺少要求写入的算式 '+missing.slice(0,5).join('、'));
 }
