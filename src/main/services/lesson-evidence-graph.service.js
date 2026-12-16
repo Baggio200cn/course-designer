@@ -118,11 +118,16 @@ function align(plan, lesson, documents=[],sourceVersion) {
     const linked=assessments.filter(u=>u.known.some(id=>'goal/'+id===row.goal));
     const checks=linked.filter(u=>u.task).map(u=>({id:u.id,label:u.label,...learnerWork.fit(point,work,u.task)}));
     row.units=checks.filter(x=>x.state==='linked').map(x=>x.id);
-    row.withCriteria=checks.filter(x=>x.state==='linked'&&x.standard).map(x=>x.id);
+    row.withCriteria=checks.filter(x=>x.state==='linked'&&x.standard&&!x.deliveryReason).map(x=>x.id);
     if(row.units.length){
       row.state='linked';
       // A matching assignment never masks a conflicting sibling. Retain
       // valid task links and report each unresolved assessment separately.
+      const incomplete=checks.filter(x=>x.state==='linked'&&x.deliveryReason);
+      if(incomplete.length){
+        row.deliveryReason=incomplete.map(x=>x.label.replace(/ /g,'')+'：'+x.deliveryReason).join(' ');
+        for(const x of incomplete)unknown.push(row.title+'的学员交付物（'+x.label+'）');
+      }
       const pending=checks.filter(x=>x.state==='linked'&&!x.standard);
       if(pending.length){
         row.criteriaReason=pending.map(x=>x.label.replace(/ /g,'')+'：'+(x.reason||'未找到与本项目标和作品相符的评价要求。')).join(' ');

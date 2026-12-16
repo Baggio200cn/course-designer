@@ -263,8 +263,9 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
               {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
               {data.alignment.fulfilment?.map(row=><p key={row.goal} data-goal={row.goal} data-fit={row.state}>
                 <strong>{row.title}</strong> · {row.reason || (row.state==='linked'
-                  ? '已确认的测验或作业中有实作任务'+(row.withCriteria?.length&&!row.criteriaReason?'及评价依据。':'，评价依据待核。')
+                  ? '已确认的测验或作业中有实作任务'+(row.deliveryReason?'，交付要求待核。':row.withCriteria?.length&&!row.criteriaReason?'及评价依据。':'，评价依据待核。')
                   : row.state==='missing'?'已确认的测验或作业中未找到对应实作任务。':'测验或作业的版本、内容或知识点归属待核。')}
+                {row.deliveryReason && <span>{row.deliveryReason}</span>}
                 {row.criteriaReason && <span>{row.criteriaReason}</span>}
               </p>)}
               {!!data.alignment.impact?.items?.length && <p>本次资料变更关联 {data.alignment.impact.items.map(u=>u.label).join('、')}。请优先复核，原稿保持不变。</p>}

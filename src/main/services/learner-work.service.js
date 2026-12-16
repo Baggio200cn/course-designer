@@ -104,6 +104,31 @@ function outcomeMatches(item,source,intended){
     return intersects(intended,part);
   });
 }
+// A physical product and its photo/recording are different deliverables.
+// Evaluate only AND clauses in the same planned activity. A different unit,
+// a teacher demonstration or an optional attachment cannot supply them.
+const mediaTypes=[['过程录像',/录像|视频|影像/],['照片',/照片|相片|图片/]];
+function additionalMedia(work,delivery,source){
+  const gaps=new Set();
+  for(const a of work){
+    const intended=a.evidence||'';
+    const portions=intended.split(/和|与|以及|及|、|并|[,，；;]/u);
+    if(portions.length<2||!portions.some(t=>formats.product.test(t)&&!formats.media.test(t)))continue;
+    for(const portion of portions){
+      if(/自选|选交|可选|无需|不必|不用|选做|任选/.test(portion))continue;
+      const required=mediaTypes.filter(([,form])=>form.test(portion));
+      const accepted=required.some(([,form])=>delivery.some(item=>
+        item.split(/和|与|以及|及|、|并|[,，；;]/u).some(part=>{
+          if(!form.test(part)||/选交|自愿|可选|无需|不必|不用|选做|教师|老师|讲师|他人|同学的|不要求|免交|不提交/.test(part))return false;
+          const noun=part.split(submit).at(-1);
+          if(operations(noun).some(op=>!operations(source+portion).includes(op)))return false;
+          return !terms(noun).length||intersects(source,noun)||intersects(portion,noun);
+        })));
+      if(required.length&&!accepted)gaps.add(required.map(([label])=>label).join('或'));
+    }
+  }
+  return gaps.size?'交付要求还需核对'+[...gaps].join('、')+'。':undefined;
+}
 function fit({objective,title},work,task){
   if(task.absent)return {state:'missing',reason:'尚未找到明确要求学生动手完成的作品或操作记录。'};
   const source=objective||title;
@@ -119,6 +144,7 @@ function fit({objective,title},work,task){
   const required=measured?'data':formats.product.test(intended)?'product':undefined;
   if(!formatsMatch||required&&!result.some(s=>formats[required].test(s)))
     return {state:'unverified',reason:'作业要求提交的内容与蓝图中的作品或过程证据尚未对应。'};
-  return {state:'linked',...supports(task.rubric,work,source)};
+  return {state:'linked',...supports(task.rubric,work,source),
+    deliveryReason:additionalMedia(work,task.delivery,source)};
 }
 module.exports={profile,fit};

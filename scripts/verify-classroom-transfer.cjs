@@ -118,6 +118,7 @@ async function test(){
   // The first normalized example has a real sample, but no process video
   // and no check that the selected stitch is suitable for this fabric.
   const deliveryChecks=[];
+  let exerciseId;
   const clothing=homework.homeworkSet.tasks[0];
   const evidenceText='每名学员交回自己缝制的样衣和缝制过程录像。';
   const evaluationCriteria=['针法适合面料','走针均匀','尺寸合适'];
@@ -127,7 +128,11 @@ async function test(){
         {...clothing,...(video?{deliverables:evidenceText}:{}),...(rubric?{evaluationCriteria}:{})}
       ]})});
     assert(source.success,source.error);
-    const item=await db.createArtifact(savedArtifact(base,'homework','homework_set',source.homeworkSet,2));
+    if(!exerciseId){
+      const created=await db.createArtifact(savedArtifact(base,'homework','homework_set',source.homeworkSet,2));
+      exerciseId=created.id;
+    }else await db.updateArtifact(exerciseId,{content:source.homeworkSet});
+    const item=await db.getArtifactById(exerciseId);
     const actual=await outcome();
     assert.equal(actual.state,'linked');
     assert.deepEqual(actual.units,[item.id+'/tasks/1']);
