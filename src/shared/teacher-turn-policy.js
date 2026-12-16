@@ -1,4 +1,5 @@
 'use strict';
+const segment=require('./teacher-edit-segment');
 // A question can create a discussion record but never grants a draft, adoption or publication.
 function generalRead(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,300}[」”’"]/g,'引文').replace(/\s+/g,'');
@@ -28,17 +29,28 @@ function partName(x){
   if(/正文|原文|内容/.test(x))return 'body';
   return x;
 }
+function requestedParts(clause) {
+  // Citing another paragraph as evidence never authorizes changing it.
+  const editingText=clause.replace(/(?:依据|参照|引用|参考|关联|对照|摘自|取自|源于|来自|根据|按照|按)(?:原始)?(?:资料|课本|教材|课文|素材|备课稿|原文)?(?:的)?第[０-９0-9一二三四五六七八九十两]+(?:自然)?段(?:[、和及与](?:第)?[０-９0-9一二三四五六七八九十两]+段)*(?:中的内容|的内容|内容)?/g,'依据');
+  const parts=(editingText.match(partPattern)||[]).map(partName);
+  const positions=segment.targets(editingText);
+  if(/第[０-９0-9一二三四五六七八九十两]+(?:[、到至和与及~-]第?[０-９0-9一二三四五六七八九十两]+)+(?:自然)?段/.test(editingText))
+    positions.push('paragraph:0');
+  if(!positions.length)return parts;
+  // A generic container is not authority to replace that entire container.
+  return [...positions,...parts.filter(k=>!['body','讲稿','口播','旁白'].includes(k))];
+}
 function resolveEdit(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
   const edited=new Set(),kept=new Set();
   const closed={readOnly:true,allowed:[],protected:[]};
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
-  const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
+  const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且?|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
   let intentional=false,globalStop=false,localStop=false;
   for(const clause of clauses){
     const action=editVerb.exec(clause);
-    const parts=(clause.match(partPattern)||[]).map(partName);
+    const parts=requestedParts(clause);
     const before=action?clause.slice(0,action.index):'';
     const negative=action&&withhold.test(before);
     const hold=negative||noChanges.test(clause);
@@ -54,9 +66,12 @@ function resolveEdit(instruction){
     }
   }
   if(globalStop||[...edited].some(k=>kept.has(k)))return closed;
-  const narrow=intentional&&edited.size&&[...edited].every(k=>k==='title'||k==='subtitle');
+  const position=[...edited].some(segment.positional);
+  if(position&&kept.has('body'))return closed;
+  if(!position&&[...kept].some(segment.positional)&&[...edited].some(k=>!['title','subtitle'].includes(k)))return closed;
+  const narrow=position||intentional&&edited.size&&[...edited].every(k=>k==='title'||k==='subtitle');
   const independent=narrow&&kept.size&&[...kept].every(k=>!edited.has(k));
-  const general=independent?clauses.filter(c=>!(c.match(partPattern)||[]).map(partName).some(k=>kept.has(k))).join('，'):raw;
+  const general=independent?clauses.filter(c=>!requestedParts(c).some(k=>kept.has(k))).join('，'):raw;
   if(generalRead(general))return closed;
   // A preservation clause is a constraint on an explicitly requested action,
   // including a draft button. It is never itself an approval or a general veto.
@@ -64,12 +79,14 @@ function resolveEdit(instruction){
   return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept]};
 }
 const explicitRead=instruction=>resolveEdit(instruction).readOnly;
-function fieldAllowed(policy,path){
+function fieldAllowed(policy,path,field){
   if(policy.readOnly)return false;
   const leaf=Array.isArray(path)?path.at(-1):null;
   const target=/^(?:title|pageTitle|lessonTitle|标题|主标题)$/i.test(leaf)?'title':
     /^(?:subtitle|subTitle|副标题)$/i.test(leaf)?'subtitle':'body';
   if(policy.protected.includes(target))return false;
+  if(segment.scoped(policy))return target==='body'&&!!segment.locate(policy,field);
+  if(target==='body'&&policy.protected.some(segment.positional))return false;
   return !policy.allowed||policy.allowed.includes(target);
 }
 const shortApproval=t=>/^(可以|确认|同意|好[的啊]?|行|没问题|就这样|按(?:此|这个|以上|原)方案(?:执行|做)|理解正确(?:，更新草稿)?)[！。!.\s]*$/.test(String(t).trim());
@@ -86,4 +103,4 @@ function problem(text){
   if(/(?:已(?:经)?(?:按(?:照)?(?:您的|你的)?(?:要求|建议|指示)|为您|帮您|替您|为你|帮你|在右(?:栏|侧))?(?:完成(?:了)?(?:修改|调整|更新|写入|保存)|改好|改完|保存|修改|写入|生成|导出|补齐|更新(?:到|至|了|完|草稿|正文|右侧|右栏|本节|[。，！]|$)|重新生成)|(?:我|助手)(?:刚才|刚刚)?(?:将|把).{0,22}(?:保存到|更新到|写入了)|(?:写入|保存|更新|修改|生成)(?:完成|成功)(?:[。，！]|$))/.test(action))return 'unfulfilled';
   return null;
 }
-module.exports={resolveEdit,fieldAllowed,explicitRead,shortApproval,discussionOnly,problem};
+module.exports={segment,resolveEdit,fieldAllowed,explicitRead,shortApproval,discussionOnly,problem};

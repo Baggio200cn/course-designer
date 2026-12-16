@@ -103,8 +103,10 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   const scoped = Boolean(pageNumber || numberedItem);
   const editing=turnPolicy.resolveEdit(instruction);
   const limited=!!editing.allowed?.length;
+  const positional=turnPolicy.segment.scoped(editing);
+  const scopeTip=positional?'请明确要改的段落':'请明确要改的位置';
   const matching = (data?.fields || []).filter(f => {
-    if (limited && !turnPolicy.fieldAllowed(editing,f.path)) return false;
+    if (limited && !turnPolicy.fieldAllowed(editing,f.path,f)) return false;
     if (stage === 'ppt' && (!f.text.trim() || f.path.some(part => ['visual', 'countFix', 'sourceSection', 'sourceDesignSection', 'referenceImageName', 'referenceImageDirective', 'narrativeGoal', 'interactionPrompt'].includes(part)))) return false;
     if (pageNumber) return f.pageNumber === pageNumber;
     if (numberedItem) return f.path.some((part, i) =>
@@ -187,6 +189,12 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
             {dialogue.transcript}
             <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
             <button className="wb-btn" disabled={busy || readOnly || !data || !instruction.trim()} onClick={async () => {
+          if(positional&&(!matching.length||matching.length>1&&!matching.some(f=>field&&same(f.path,field.path)))){
+            setQuery('');
+            setError(matching.length?'多个位置都包含这一段，请先在下方选择对应正文。':
+              '无法唯一定位指定段落。请一次指定一段，并核对段落序号或结尾标记。原稿已保留。');
+            return;
+          }
           const observation=await screenshotInput();
           await dialogue.review(instruction,{selectedField:data.fields.find(f=>JSON.stringify(f.path)===JSON.stringify(selected)),fields:scoped||limited?matching:data.fields,observation},async summary=>{
           if (wholeLesson) { await draftLesson(false,summary); return; }
@@ -196,7 +204,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
           if (!target) {
             if (!limited && (screenshot.image || observed)) { await draftLesson(true,summary); return; }
             setQuery('');
-            setError(limited ? (matching.length?'有多个可修改的标题，请先选择对应的标题。':'当前没有可独立修改的标题，正文已保留。') : matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
+            setError(limited ? scopeTip+'，请从下方选择对应的正文。' : matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
             return;
           }
           const previousDraft = field && same(target.path, field.path) && draft !== field.text ? draft : undefined;
