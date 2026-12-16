@@ -14,7 +14,8 @@ function discussionOnly(p){
 function problem(text){
   const plain=String(text??'').replace(/[\s*_`]/g,'');
   if(/internal\.path|inClass[.›/]|(?:teacherActions|studentActions|sourceVersion|artifactId|lessonNumber|notebookId)(?:\b|[:.])|(?:\/opt\/yuke|[a-z]:[\\/]Users[\\/])/i.test(plain))return 'field_leak';
-  if(/(?:已(?:经)?(?:按(?:照)?(?:您的|你的)?(?:要求|建议|指示)|为您|帮您|替您|为你|帮你|在右(?:栏|侧))?(?:完成(?:了)?(?:修改|调整|更新|写入|保存)|改好|改完|保存|修改|写入|生成|导出|补齐|更新(?:到|至|了|完|草稿|正文|右侧|右栏|本节|[。，！]|$)|重新生成)|(?:我|助手)(?:刚才|刚刚)?(?:将|把).{0,22}(?:保存到|更新到|写入了)|(?:写入|保存|更新|修改|生成)(?:完成|成功)(?:[。，！]|$))/.test(plain))return 'unfulfilled';
+  const action=plain.replace(/(?:根据|查看|检查|核对|来自|对照|依据|引用)(?:您|老师)?已(?:保存|确认|生成|修改)的(?:原稿|课稿|教案|正文|内容|讲稿|版本|报告)/g,'');
+  if(/(?:已(?:经)?(?:按(?:照)?(?:您的|你的)?(?:要求|建议|指示)|为您|帮您|替您|为你|帮你|在右(?:栏|侧))?(?:完成(?:了)?(?:修改|调整|更新|写入|保存)|改好|改完|保存|修改|写入|生成|导出|补齐|更新(?:到|至|了|完|草稿|正文|右侧|右栏|本节|[。，！]|$)|重新生成)|(?:我|助手)(?:刚才|刚刚)?(?:将|把).{0,22}(?:保存到|更新到|写入了)|(?:写入|保存|更新|修改|生成)(?:完成|成功)(?:[。，！]|$))/.test(action))return 'unfulfilled';
   return null;
 }
 module.exports={explicitRead,shortApproval,discussionOnly,problem};

@@ -8,16 +8,19 @@ const numeric=(x)=>Number.isSafeInteger(Number(x))&&Number(x)>=0;
 const form=x=>Number.isInteger(x)?String(x):String(Number(x.toFixed(6)));
 function arithmetic(t) {
   const found=[];
-  if(/(?:[-负]|\d[,.])\d+(元|分|次|件|个)?[÷×/]/.test(t))return found;
-  for(const m of t.matchAll(/(?<![\d.,负-])(\d+)(元|分|米|千克|件|个)?([÷×])(\d+)(次|件|人|个|米)?(?:=(\d+(?:\.\d+)?))?/gu)){
-    const [,a,u='',op,b,v='',given]=m;
-    if(!numeric(a)||!numeric(b))continue;
+  // Do not extract the integer prefix of a decimal, a signed term or a chained expression.
+  const pattern=/(?<![\d.,负+×÷\-])(\d+)(元|分|米|千克|件|个)?([÷×])(\d+)(次|件|人|个|米)?(?![\d÷×+\-]|[.,]\d)(?:=(\d+(?:\.\d+)?)(平方米|(?:元|分|米|千克|件|个)(?:\/(?:次|件|人|个|米))?)?)?/gu;
+  for(const m of t.matchAll(pattern)){
+    const [,a,u='',op,b,v='',given,unitGiven]=m;
+    if(!numeric(a)||!numeric(b)||/^(?:[×÷+\-=]|[.,]\d|次|件|人|个|米)/.test(t.slice(m.index+m[0].length)))continue;
     const n=op==='÷'?(Number(b)?Number(a)/Number(b):null):Number(a)*Number(b);
     if(n!==null && !Number.isSafeInteger(Math.trunc(n)))continue;
-    const unit=u+(op==='÷'&&u&&v?'/'+v:'');
+    if(op==='×'&&u&&v&&!(u==='米'&&v==='米'))continue;
+    const unit=op==='×'?(u&&v?'平方米':u||v):u+(u&&v?'/'+v:'');
     const result=n===null?'不可计算，除数不能为零':form(n)+unit;
+    const unitConflict=!!(unitGiven&&unit&&unitGiven!==unit&&!(unit.includes('/')&&unit.split('/')[0]===unitGiven));
     found.push({expr:a+u+op+b+v+(n!==null&&Number(form(n))!==n?'≈':'=')+result,
-      mismatch:given!=null&&(n===null||Math.abs(Number(given)-n)>1e-6),
+      mismatch:unitConflict||(given!=null&&(n===null||Math.abs(Number(given)-n)>1e-6)),unitConflict,
       a:Number(a),b:Number(b),u,v,n,op,given});
   }
   return found;
@@ -61,33 +64,47 @@ function extract(index,blueprint) {
   if(bases.size>1)issues.add('检测到不同总量或单位，请分别核对案例，不能混用条件。');
   return {cases:[...cases.values()],equations,invalid,issues:[...issues],ambiguous:bases.size>1};
 }
+function describeSources(refs){
+  const locations=new Map();
+  for(const r of refs){
+    const label=names[r.source];
+    if(!locations.has(label))locations.set(label,new Set());
+    locations.get(label).add(r.location);
+  }
+  return [...locations].map(([source,places])=>source+' · '+[...places][0]+(places.size>1?'等'+places.size+'处':'')).join('、')||'待核';
+}
 function calculationReport(index,blue) {
   const {cases,equations,invalid,issues,ambiguous}=extract(index,blue);
   const lines=[...issues];
   if(invalid.length)lines.push('错误示例仅供纠错，不作为教师答案。'+index.citation(invalid[0]));
-  const seen=new Set();
+  const seen=new Set(),printed=new Set();
   for(const c of cases){
     const total=c.costFen+c.unit;
     const divide=(b,n)=>n===null?'不可计算（成功次数为零，除数不能为零）':
       total+'÷'+b+'次'+(n===Number(form(n))?'=':'≈')+form(n)+c.unit+'/次';
-    const loc=[...new Set(c.refs.map(f=>names[f.source]+' · '+f.location))].join('、');
+    const loc=describeSources(c.refs);
     lines.push('成功'+c.successes+'次｜原始数据：总计'+total+'，调用'+c.attempts+'次（'+loc+'）。');
     lines.push('系统复算：每次调用成本 '+divide(c.attempts,c.perCall)+'，每次成功成本 '+divide(c.successes,c.perSuccess)+'。');
     const answers=equations.filter(eq=>eq.op==='÷'&&eq.a===c.costFen&&eq.u===c.unit&&eq.v==='次'&&
       eq.given!==undefined&&!eq.mismatch&&eq.ref.role!=='目标'&&eq.ref.role!=='题干');
     const where=b=>{
       const refs=answers.filter(e=>e.b===b).map(e=>e.ref);
-      return [...new Set(refs.map(f=>names[f.source]+' · '+f.location))].join('、')||'待核';
+      return describeSources(refs);
     };
     const zero=index.fragments.filter(f=>/除数(?:为|是|不能为)(?:0|零)|不能作除数|分母(?:为|是|不能为)(?:0|零)/.test(tidy(f.quote))&&!wrong(f));
     lines.push('原文对照：调用算式 '+where(c.attempts)+'，'+(c.successes===0?
-      '零成功原因 '+([...new Set(zero.map(f=>names[f.source]+' · '+f.location))].join('、')||'待核'):
+      '零成功原因 '+describeSources(zero):
       '成功算式 '+where(c.successes))+'。');
     for(const eq of answers)if([c.attempts,c.successes].includes(eq.b))seen.add(eq);
   }
   if(cases.length)lines.push('系统复算只用于核对。条件、算式与教师答案分别取证，复算结果不代表原稿已写入。');
   for(const eq of equations){
-    if(seen.has(eq))continue;
+    const repeat=eq.op==='÷'&&!eq.u&&!eq.v&&!eq.mismatch&&cases.some(c=>c.costFen===eq.a&&
+      [c.attempts,c.successes].includes(eq.b)&&c.sources.has(eq.ref.source)&&eq.b>0);
+    if(seen.has(eq)||repeat)continue;
+    const key=JSON.stringify([eq.expr,eq.mismatch,eq.given,eq.unitConflict]);
+    if(printed.has(key))continue;
+    printed.add(key);
     lines.push((eq.mismatch?'算式冲突，请核对。':'')+'系统复算：'+eq.expr+'。'+index.citation(eq.ref,/[÷×]/));
   }
   if(!cases.length&&!equations.length)lines.push('未识别到可唯一复算的条件或算式，待核。');
@@ -114,6 +131,8 @@ function timing(index,question) {
   if(active.length&&total>0)lines.push('按环节名称识别的实操 '+active.map(p=>p.n).join('+')+'='+practice+'分钟，占 '+practice+'÷'+total+'≈'+(100*practice/total).toFixed(2)+'%。');
   else lines.push('实操分类待核，不能据此断言为零。');
   const goals=[...tidy(question).matchAll(/(\d+)分钟(?:的)?(总课时|总时长|实操|练习)/g)];
+  for(const [,label,n] of tidy(question).matchAll(/(总课时|总时长|实操|练习)(?:时间|时长|共计|等于|为|共|是)?(\d+)分钟/g))
+    goals.push([null,n,label]);
   const conflict=goals.some(g=>/实操|练习/.test(g[2])?active.length&&Number(g[1])!==practice:Number(g[1])!==total);
   if(conflict)lines.push('与要求的时长存在冲突，请核对。');
   return {lines,conflict,complete:!!active.length&&total>0};

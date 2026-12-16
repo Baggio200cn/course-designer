@@ -22,8 +22,8 @@ const checks={
 };
 const negation=/未(?:设置|写|明确|标注|用|给出|使用|提供|包含)|没有(?:设置|使用|标注|给|写|明确|说明|提供)|不(?:设置|使用|采用|要求|展示)|无需|禁止/;
 const categories=[
-  [/总课时|学时|时长|(?:分钟|时间).{0,6}(?:实操|练习|占比)|时间分配/,'时长'],
-  [/案例|原始数据|已知条件|原始条件|题干/,'原始条件'],
+  [/总课时|学时|时长|实操时间|(?:分钟|时间).{0,6}(?:实操|练习|占比)|时间分配/,'时长'],
+  [/计算案例|调用案例|原始数据|已知条件|原始条件|题干/,'原始条件'],
   [/复算|验算|计算过程|算式|计算步骤|核算|计算示例|计算案例/,'计算','算式'],
   [/参考答案|教师答案|标准答案|参考解答|答案/,'教师答案'],
   [/计费|费用假设/,'计费假设'],
@@ -31,9 +31,9 @@ const categories=[
   [/误区|易错|错例|错误示例/,'典型误区'],
   [/纠错|纠正|订正/,'纠错活动'],[/交付|提交|学员作品|学生作品/,'学员交付'],
   [/验收|达标|评价标准/,'验收标准'],
-  [/滑块|区间|取值范围/,'滑块范围','步长'],[/步长|每格/,'步长'],
+  [/滑块|滑杆/,'滑块范围','步长'],[/步长|每格/,'步长'],
   [/操作步骤|实验步骤|操作流程|实验操作|互动实验|交互式实验|交互实验/,'操作步骤','观察记录'],
-  [/观察|记录要求/,'观察记录'],[/双色|两种颜色|配色|视觉|标注/,'双色标注','视觉规范'],
+  [/观察|记录要求/,'观察记录'],[/双色|两种颜色|配色|视觉|色彩标注/,'双色标注','视觉规范'],
   [/哪些.{0,10}(?:写入|缺失)|仅存|归属|来源对照|上游材料/,'来源对照']
 ];
 function plan(instruction='',previous='',index) {
@@ -48,6 +48,8 @@ function plan(instruction='',previous='',index) {
     const topics=new Set();
     const active=clause.split(/[，。；]/).filter(v=>!/(?:不要|无需|不用|跳过|不必|排除|别再)(?:再)?(?:核查|查看|检查|回答|审核|提及|复算|核对|列出|计算|分析|讨论|解释)/.test(v)).join('，');
     for(const [pattern,...actions] of categories)if(pattern.test(active))for(const item of actions)topics.add(item);
+    if(/案例/.test(active)&&index.fragments.some(f=>/费用|计算|算式|次调用/.test(f.quote)))topics.add('原始条件');
+    if(/标注/.test(active)&&index.fragments.some(f=>checks.双色标注.test(f.quote)))topics.add('双色标注');
     if(literal(index,active))topics.add('原句');
     if(context&&/范围|滑杆|区间|实验|多少次/.test(active))topics.add('滑块范围');
     if(context&&/实验|滑杆/.test(active))topics.add('步长');
@@ -65,13 +67,17 @@ function review(index,topic) {
   const matches=index.fragments.filter(f=>{
     if(!(needle.test(f.quote)||(topic==='教师答案'&&f.role==='参考答案'&&/\d+\s*(?:分|元)?\s*÷/.test(f.quote)))||!index.verify(f))return false;
     if(topic==='验收标准'&&/目标/.test(f.location)&&!/达标|验收/.test(f.quote))return false;
-    if(topic==='滑块范围'&&!/滑块|滑杆|成功次数/.test(f.quote)&&!/可调变量/.test(f.location))return false;
+    const clause=f.quote.split(/[，,]/).find(s=>needle.test(s))||f.quote;
+    if(topic==='滑块范围'&&((!/(?:滑块|滑杆|成功次数|范围|区间)/.test(clause)&&!/可调变量/.test(f.location))||
+        /(?:时间|时长|分钟|学时|课时)/.test(clause)&&!/滑块|滑杆/.test(clause)))return false;
+    if(topic==='步长'&&!/步长|滑块|滑杆|每格|可调变量/.test(f.location+f.quote)&&!/成功次数/.test(f.quote))return false;
     if(topic==='教师答案'&&(f.role==='错误示例'||/匹配教师|对照教师|参照教师|请补|待补|待填|省略|答案[：:]?略/.test(f.quote)))return false;
     if(topic==='原始条件'&&f.role==='目标'&&!/\d/.test(f.quote))return false;
     if(['算式','原始条件'].includes(topic)&&f.role==='错误示例')return false;
     return true;
   });
-  const positives=matches.filter(f=>!negation.test(f.quote)),neg=matches.filter(f=>negation.test(f.quote));
+  const denied=f=>negation.test(f.quote.split(/[，,]/).find(s=>needle.test(s))||f.quote);
+  const positives=matches.filter(f=>!denied(f)),neg=matches.filter(denied);
   const current=positives.filter(f=>f.source==='current');
   const upstream=positives.filter(f=>f.source!=='current');
   const explicit=neg.some(f=>f.source==='current');
@@ -120,7 +126,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
   });
   for(const [id,x] of repaired.locked)verified.set(id,x.fact);
   for(const r of requests){
-    const lines=[],results=[];
+    const lines=[],results=[],previousPending=pending;
     for(const topic of r.topics){
       if(topic==='来源对照')continue;
       if(topic==='时长'){
@@ -146,20 +152,21 @@ function render({index,blue,instruction,previousAnswer,reply}) {
     if(!lines.length&&!r.topics.includes('来源对照')){
       lines.push(evidenceFor(r,index,reply)||'本项需专业复核，暂无可校验的逐项结论。');pending++;issues.add('answer_missing');
     }
-    groups.push({r,lines,results});
+    groups.push({r,lines,results,pendingItems:pending-previousPending});
   }
   const summary=()=>{
     const all=[...verified.values()];
-    const known=all.filter(f=>f.source.includes('current')&&!f.conflict).map(f=>f.topic);
+    const known=all.filter(f=>f.status==='已写入').map(f=>f.topic);
+    const partial=all.filter(f=>f.source.includes('current')&&f.status!=='已写入'&&!f.conflict).map(f=>f.topic);
     const upper=all.filter(f=>!f.source.includes('current')&&f.source.length).map(f=>f.topic);
     const open=all.filter(f=>f.conflict||!f.source.length).map(f=>f.topic);
-    return ['正文有据：'+(known.join('、')||'待核')+'。','上游有据，正文尚待核实：'+(upper.join('、')||'暂无独立结论')+'。',
+    return ['正文有据：'+(known.join('、')||'待核')+'。',...(partial.length?['部分有据，完整性待核：'+partial.join('、')+'。']:[]),'上游有据，正文尚待核实：'+(upper.join('、')||'暂无独立结论')+'。',
       '证据不足或冲突：'+(open.join('、')||'未发现明确冲突')+'。未检出不能证明缺失。'];
   };
   for(const g of groups)if(g.r.topics.includes('来源对照'))g.lines.push(...summary());
   if(requests.length>1&&!/2[.、．）]|第2项/.test(reply))issues.add('answer_missing');
   const text=groups.map(({r,lines})=>r.id+'. '+(r.topics.join('、')||visible(r.requirement).slice(0,48))+'\n'+lines.join('\n')).join('\n\n');
   return {reply:text+'\n\n只读核对，未修改正文。'+(index.partial?'仅覆盖选中位置。':'')+(pending?'待核处保留原文，可按对应环节继续核对。':''),
-    checks:groups.map(({r,results})=>({id:r.id,topics:r.topics,results:results.map(({line,...rest})=>rest)})),pending,issues:[...issues]};
+    checks:groups.map(({r,results,pendingItems})=>({id:r.id,topics:r.topics,pendingItems,results:results.map(({line,...rest})=>rest)})),pending,issues:[...issues]};
 }
 module.exports={plan,review,render};

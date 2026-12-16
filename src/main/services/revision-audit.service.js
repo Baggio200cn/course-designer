@@ -118,6 +118,7 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
   }
   const checked=render({index,blue:blueprintEvidence,instruction:request.instruction,previousAnswer:request.previousAnswer,reply});
   return {...checked,coverage:{fields:fields.length,segments:parts.length+Number(retain),preparation:prep.state,
-    blueprint:blueprintEvidence.state,requirements:requirements.length,pending:checked.pending}};
+    blueprint:blueprintEvidence.state,requirements:requirements.length,pending:checked.pending,
+    pendingQuestions:checked.checks?.filter(c=>c.pendingItems>0).map(c=>c.id)}};
 }
 module.exports = { preparation, audit, readable, batches };

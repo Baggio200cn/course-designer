@@ -226,7 +226,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
               {visibleTurns.map(({question,reply,coverage},i) => <section key={i} aria-label="助手答复">
                 <p>{question}</p>
                 <strong><WorkflowRole role={stage} size={24}/> 审核答复</strong>
-                {coverage && <small>已读取 {coverage.fields} 项正文 · {coverage.segments} 段 · 备课稿{coverage.preparation} · {coverage.blueprint==='ready'?'已读取确认蓝图':'未取得有效蓝图'}</small>}
+                {coverage && <small>已读取 {coverage.fields} 项正文 · {coverage.segments} 段 · 备课稿{coverage.preparation} · {coverage.blueprint==='ready'?'已读取确认蓝图':'未取得有效蓝图'}{coverage.pendingQuestions?.length>0?' · 第 '+coverage.pendingQuestions.join('、')+' 项仍有待核内容':''}</small>}
                 <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{reply}</div>
               </section>)}
               {asking && <p role="status">{asking}<br/>正在核对已保存的正文和上游依据，正文保持不变…</p>}
