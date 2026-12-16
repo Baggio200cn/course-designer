@@ -56,6 +56,22 @@ async function ask(client, payload, prompt, partial = false) {
   return readable(raw);
 }
 
+// Verbatim anchors for numerical reviews. They show presence, never correctness.
+function currentFacts(fields, instruction) {
+  if (!/原始数据|已知条件|计算过程|计算案例|计算示例|算式|复算/.test(instruction || '')) return [];
+  const hits = new Map();
+  for (const {label,text} of fields) {
+    for (const line of text.match(/[^。！？；\n]+[。！？；]?/gu) || []) {
+      const quote = line.trim();
+      if (quote.length > 320 || !/[A-Za-z\u3400-\u9fff=＝]/u.test(quote) ||
+          !/\d+\D+\d+/.test(quote) || hits.has(quote)) continue;
+      hits.set(quote,{label,quote});
+      if (hits.size >= 10) return [...hits.values()];
+    }
+  }
+  return [...hits.values()];
+}
+
 async function audit(client, { fields, blueprintEvidence, prep, findings, ...request }) {
   const { points, lessons, activities, ...basis } = blueprintEvidence;
   const rows = fields.map(({label,text}) => ({source:'当前正文',label,text}));
@@ -65,8 +81,12 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
   }
   const { text, ...preparationEvidence } = prep;
   if (text) rows.push({source:'上游备课稿',label:'已确认正文',text});
+  const facts = currentFacts(fields,request.instruction);
   const base = {...request, blueprintEvidence:basis, preparationEvidence};
-  const synthesis = '这是同一份当前正文及不同来源的参考资料。只凭当前正文原文或其带位置摘录判断是否写入。分段是技术切分，不是不同版本。某段未提及不能否定其他段的明文证据。不得要求教师重传已提供的材料。';
+  const anchors = facts.length ? {currentFacts:facts} : {};
+
+  const synthesis = '这是同一份当前正文及不同来源的参考资料。只凭当前正文原文或其带位置摘录判断是否写入。分段是技术切分，不是不同版本。某段未提及不能否定其他段的明文证据。不得要求教师重传已提供的材料。' +
+    (facts.length ? '先读currentFacts，它是从当前正文逐字提取的数字原句，不能概括为仅上游有。每个案例单独一行，分别列出原始条件、计算过程、教师答案，每一格标明出处与位置。题干给了条件但没写答案时，条件仍属正文。复算不是已写入的答案。结尾逐格复查，禁止将部分缺失归纳为整组缺失。' : '');
   // Keep raw evidence within a bounded 32k serialized character budget.
   const direct = JSON.stringify(rows).length <= 32000;
   const current = rows.slice(0,fields.length);
@@ -79,7 +99,7 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
   const parts = direct ? [rows] : [...sources.values()].flatMap(group=>batches(group));
   if (parts.length > 24) throw Error('本次审核超过 24 段，请选定正文位置或缩小上游材料范围。正文未改动。');
   let reply;
-  if (direct) reply = await ask(client, {...base,fields:rows}, synthesis);
+  if (direct) reply = await ask(client, {...base,...anchors,fields:rows}, synthesis);
   else {
     let notes = [];
     for (const [i,part] of parts.entries()) {
@@ -103,7 +123,14 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
       if (JSON.stringify(next).length >= JSON.stringify(notes).length) throw Error('审核记录过长，请分项提问。正文未改动。');
       notes = next;
     }
-    reply = await ask(client,{...base,notes,...(retain ? {fields:current} : {})},synthesis+'摘录没有覆盖的问题标明待核，禁止凭摘要宣称全文没有缺项。');
+    reply = await ask(client,{...base,...anchors,notes,...(retain ? {fields:current} : {})},synthesis+'摘录没有覆盖的问题标明待核，禁止凭摘要宣称全文没有缺项。');
+  }
+  if (facts.length) {
+    const excerpts = facts.map(({label,quote})=>{
+      const place = String(label).match(/第\d+项/g)?.join(' › ');
+      return (place ? place+' · ' : '')+'“'+quote+'”';
+    });
+    reply += '\n\n正文数字摘录（系统直接提取，最多十条，含题干或错误示例，不能视为标准答案）\n'+excerpts.join('\n');
   }
   return {reply, coverage:{fields:fields.length,segments:parts.length + Number(retain),preparation:prep.state,blueprint:blueprintEvidence.state}};
 }
