@@ -61,6 +61,16 @@ async function run(db, name) {
       assert(!JSON.parse(userPrompt).currentFacts); return '阅读';
     }},{...auditCase,instruction:'梳理课文修辞方法'});
   }
+  const digest='a0b2'.repeat(16);
+  const keyEvidence=['明确零成功时成功成本不可计算的规则','用双色标注两类成本的分母差异'];
+  const review=await audit({chatJson:async ({userPrompt})=>{
+    assert(!userPrompt.includes(digest),'校验值不应混入正文');
+    const quotes=JSON.parse(userPrompt).currentFacts.map(f=>f.quote);
+    for(const item of keyEvidence)assert(quotes.includes(item));
+    return '已核对';
+  }},{instruction:'核查计算案例的原始数据',fields:[digest,...keyEvidence].map(text=>({label:'教学目标',text})),
+    blueprintEvidence:{},prep:{}});
+  assert(!review.reply.includes(digest));
   const nb = await db.createNotebook({ name: 'revision test' });
   const handlers = new Map();
   require('../src/main/ipc/v2/revision.handlers').register({ handle: (ch, fn) => handlers.set(ch, fn) }, () => ({ db }));
