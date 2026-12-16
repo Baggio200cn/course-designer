@@ -8,7 +8,7 @@ function room(p){
   return [Number(p.notebookId),p.stage,Number(p.lessonNumber)||0,Number(p.pageNumber)||0];
 }
 function keep(text){
-  return String(text||'').split(/[，,。；;\n]/).map(s=>s.trim()).filter(s=>/保留|不变|不动|维持|不得|不要|不改|必须|不超过|不低于|禁止/.test(s));
+  return String(text||'').split(/[，,。；;\n]/).map(s=>s.trim()).filter(s=>/保留|不变|不动|别动|不要动|先别|维持|不得|不要|不改|必须|不超过|不低于|禁止/.test(s));
 }
 function makeAgreement(p,request,reply,key){
   const target=hash(p.reviewTarget||null);

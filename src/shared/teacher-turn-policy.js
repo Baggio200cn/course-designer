@@ -1,6 +1,6 @@
 'use strict';
 // A question can create a discussion record but never grants a draft, adoption or publication.
-function explicitRead(instruction){
+function generalRead(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,300}[」”’"]/g,'引文').replace(/\s+/g,'');
   // A request for an opinion or a deferral carries no edit permission. Quoted text
   // and an explicit "do not defer" are content, not instructions to pause.
@@ -13,6 +13,61 @@ function explicitRead(instruction){
   if(clauses.some(c=>pause.test(c.replace(new RegExp('(?:不要|不必|无需|不再|不用|别)'+delay,'g'),''))))return true;
   if(clauses.some(c=>opinion.test(c))&&!clauses.some(c=>actionable.test(c)))return true;
   return /只做复核|只审不改|仅查|只问不改|仅(?:需)?(?:复核|查阅|查看|评审|审阅|点评)|只(?:帮我)?(?:复核|评审|点评|看看)|请勿(?:动笔|改稿|改写|修改正文)|不改稿|先不改(?:[。，！]|$)|只(?:做|进行|需要|需)?(?:读|审|核|检查|提问|讨论|咨询|看|回答|说|校对|分析|验算)|仅(?:做|进行|需|需要)?(?:审|核|检查|讨论|校对|回答|验算)|(?:不要|别|不得|禁止|先不|暂不|无需|不)(?:再|直接|擅自)?(?:修改|改动|更新|写入|动|改写|重写|改)(?:正文|稿件|原文|原稿|课稿|任何内容|[。！!，,；\s]|$)|只问不改|先核后改|(?:禁止|不要|不得|先不|无需)(?:直接|重新)?(?:改稿|起草|生成)(?:正文|草稿|新稿|课稿|[。！!，,；]|$)/.test(raw);
+}
+// Parse what may change separately from when a change is allowed. Only a
+// positively identified editing target may override a *disjoint* hold.
+// The result is an upper bound on a proposal; it never authorizes saving.
+const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更新|调整|润色|优化|补写|改动|换成|替换|精简|缩短|改|动笔|动手|动(?!画|作|物|态))/;
+const withhold=/(?:不必|无须|不用|不要|别|勿|禁止|不得|不许|不准|先不|暂不|暂时不|无需|不再|不)(?:再|直接|擅自|着急|急着|继续|进行|去)?$/;
+const postponement=/(?:待|等(?:到)?|在).{0,14}(?:点头|批准|许可|确认|同意|审核|授权|回复|决定|说可以|通知)(?:后|之后|之前|再|才|时|[，。；,]|$)|(?:确认|批准|同意|授权|点头|回复)(?:之后|后|前|之前)(?:再|才|方|不要|不能)/;
+const noChanges=/(?:不变|不动|保持原样|照旧|原封不动|保留(?:原样|现状)?|维持原状|不作改动|保持不变)/;
+const partPattern=/副标题|(?:主|页|课)?标题|题目名|题名|正文|原文|内容|讲稿|口播|画面|配图|旁白|课时|时长|分值|评分标准|答案/g;
+function partName(x){
+  if(x==='副标题')return 'subtitle';
+  if(/标题|题目名|题名/.test(x))return 'title';
+  if(/正文|原文|内容/.test(x))return 'body';
+  return x;
+}
+function resolveEdit(instruction){
+  const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
+  const edited=new Set(),kept=new Set();
+  const closed={readOnly:true,allowed:[],protected:[]};
+  const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
+  if(postponement.test(gateText)&&editVerb.test(raw))return closed;
+  const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
+  let intentional=false,globalStop=false;
+  for(const clause of clauses){
+    const action=editVerb.exec(clause);
+    const parts=(clause.match(partPattern)||[]).map(partName);
+    const before=action?clause.slice(0,action.index):'';
+    const negative=action&&withhold.test(before);
+    const hold=negative||noChanges.test(clause);
+    if(hold){
+      if(!parts.length&&negative&&!/其他|其余|别的/.test(clause))globalStop=true;
+      if(!/其余内容|其他内容|其他部分/.test(clause))for(const name of parts)kept.add(name);
+    }else if(action){
+      if(/(?:要不要|是否|需不需要|应不应该|能否|可否|考虑一下|有没有必要|提议|讨论一下|如果|假如|打算|考虑|建议如何|如何|怎样|怎么)/.test(before)||
+         /(?:吗|么|好吗|合适不合适|怎么样|怎么样呢|可行不|是否合适)$/.test(clause))return closed;
+      intentional=true;
+      for(const name of parts)edited.add(name);
+    }
+  }
+  if(globalStop||[...edited].some(k=>kept.has(k)))return closed;
+  const narrow=intentional&&edited.size&&[...edited].every(k=>k==='title'||k==='subtitle');
+  const independent=narrow&&kept.size&&[...kept].every(k=>!edited.has(k));
+  const general=independent?clauses.filter(c=>!(c.match(partPattern)||[]).map(partName).some(k=>kept.has(k))).join('，'):raw;
+  if(generalRead(general))return closed;
+  if(!intentional&&kept.size)return closed;
+  return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept]};
+}
+const explicitRead=instruction=>resolveEdit(instruction).readOnly;
+function fieldAllowed(policy,path){
+  if(policy.readOnly)return false;
+  const leaf=Array.isArray(path)?path.at(-1):null;
+  const target=/^(?:title|pageTitle|lessonTitle|标题|主标题)$/i.test(leaf)?'title':
+    /^(?:subtitle|subTitle|副标题)$/i.test(leaf)?'subtitle':'body';
+  if(policy.protected.includes(target))return false;
+  return !policy.allowed||policy.allowed.includes(target);
 }
 const shortApproval=t=>/^(可以|确认|同意|好[的啊]?|行|没问题|就这样|按(?:此|这个|以上|原)方案(?:执行|做)|理解正确(?:，更新草稿)?)[！。!.\s]*$/.test(String(t).trim());
 
@@ -28,4 +83,4 @@ function problem(text){
   if(/(?:已(?:经)?(?:按(?:照)?(?:您的|你的)?(?:要求|建议|指示)|为您|帮您|替您|为你|帮你|在右(?:栏|侧))?(?:完成(?:了)?(?:修改|调整|更新|写入|保存)|改好|改完|保存|修改|写入|生成|导出|补齐|更新(?:到|至|了|完|草稿|正文|右侧|右栏|本节|[。，！]|$)|重新生成)|(?:我|助手)(?:刚才|刚刚)?(?:将|把).{0,22}(?:保存到|更新到|写入了)|(?:写入|保存|更新|修改|生成)(?:完成|成功)(?:[。，！]|$))/.test(action))return 'unfulfilled';
   return null;
 }
-module.exports={explicitRead,shortApproval,discussionOnly,problem};
+module.exports={resolveEdit,fieldAllowed,explicitRead,shortApproval,discussionOnly,problem};

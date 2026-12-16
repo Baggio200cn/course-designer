@@ -101,15 +101,18 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   const pageNumber = stage === 'ppt' && page ? Number(page[1] || page[2]) : null;
   const numberedItem = ['quiz', 'homework'].includes(stage) && item ? Number(item[1]) : null;
   const scoped = Boolean(pageNumber || numberedItem);
+  const editing=turnPolicy.resolveEdit(instruction);
+  const limited=!!editing.allowed?.length;
   const matching = (data?.fields || []).filter(f => {
+    if (limited && !turnPolicy.fieldAllowed(editing,f.path)) return false;
     if (stage === 'ppt' && (!f.text.trim() || f.path.some(part => ['visual', 'countFix', 'sourceSection', 'sourceDesignSection', 'referenceImageName', 'referenceImageDirective', 'narrativeGoal', 'interactionPrompt'].includes(part)))) return false;
     if (pageNumber) return f.pageNumber === pageNumber;
     if (numberedItem) return f.path.some((part, i) =>
       ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
-  const readOnly = turnPolicy.explicitRead(instruction);
-  const wholeLesson = !scoped && /全部|所有问题|整节|逐项/.test(instruction);
+  const readOnly = editing.readOnly;
+  const wholeLesson = !scoped && !limited && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   const transcript = lessonTranscript ? slideParagraphs(data?.fields) : [];
   const findings = data?.findings || [];
@@ -146,7 +149,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   }
 
   async function applyChanges(payload) {
-    if(writing.current)return;
+    if(writing.current||readOnly)return;
     writing.current=true;
     const selectedOffer=proposal||candidate;
     if(data?.basis && selectedOffer?.offer)payload={...payload,offer:selectedOffer.offer,generated:true,accepted:true,
@@ -180,20 +183,20 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
           <aside><fieldset disabled={embedded && disabled} className="revision-controls">
             <label>告诉助手想怎么改，或想核对什么<textarea rows={3} value={instruction} disabled={busy} {...screenshot.dropProps} onPaste={screenshot.paste}
           placeholder={stage==="design" ? "例如，调整实操环节的分组方式，保留课时和验收标准。" : "例如，核对本节的关键概念和示例，保留已确认的要求。"}
-          onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); }} /></label>
+          onChange={e => { setInstruction(e.target.value); setQuery(''); setError(''); setPreview(false); setProposal(null); if(candidate){setCandidate(null);setDraft(field?.text||'');} }} /></label>
             {dialogue.transcript}
             <ScreenshotAttachment screenshot={screenshot} disabled={busy} />
             <button className="wb-btn" disabled={busy || readOnly || !data || !instruction.trim()} onClick={async () => {
           const observation=await screenshotInput();
-          await dialogue.review(instruction,{selectedField:data.fields.find(f=>JSON.stringify(f.path)===JSON.stringify(selected)),fields:scoped?matching:data.fields,observation},async summary=>{
+          await dialogue.review(instruction,{selectedField:data.fields.find(f=>JSON.stringify(f.path)===JSON.stringify(selected)),fields:scoped||limited?matching:data.fields,observation},async summary=>{
           if (wholeLesson) { await draftLesson(false,summary); return; }
-          const target = scoped
+          const target = scoped || limited
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
           if (!target) {
-            if (screenshot.image || observed) { await draftLesson(true,summary); return; }
+            if (!limited && (screenshot.image || observed)) { await draftLesson(true,summary); return; }
             setQuery('');
-            setError(matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
+            setError(limited ? (matching.length?'有多个可修改的标题，请先选择对应的标题。':'当前没有可独立修改的标题，正文已保留。') : matching.length ? '请从下方列表选一下要改的文字，再点「起草修改」。' : '找不到这个位置，请核对页码或题号。');
             return;
           }
           const previousDraft = field && same(target.path, field.path) && draft !== field.text ? draft : undefined;
@@ -231,7 +234,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
               </section>)}
               {asking && <p role="status">{asking}<br/>正在核对已保存的正文和上游依据，正文保持不变…</p>}
             </div>}
-            {teacherGroups.size > 0 && !wholeLesson && <button type="button" className="wb-btn"
+            {teacherGroups.size > 0 && !wholeLesson && !limited && !readOnly && <button type="button" className="wb-btn"
           disabled={busy || !data} onClick={() => !readOnly && draftLesson()}>先处理本节全部问题</button>}
             {busy && <p role="status">正在处理，请稍候。</p>}
 
@@ -302,7 +305,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
         {(proposal?.changes.length || (!proposal && preview && field && draft !== field.text)) ? (
           <footer className="revision-actions">
             <span>采用后请返回正文复核并重新确认。</span>
-            <button type="button" className="revision-primary" disabled={busy || disabled}
+            <button type="button" className="revision-primary" disabled={busy || disabled || readOnly}
               onClick={() => applyChanges(proposal
                 ? { changes: proposal.changes.map(({ path, text }) => ({ path, text })) }
                 : { path: selected, text: draft })}>{busy ? '保存中…' : proposal ? '采用整节修改并保存' : '采用修改并保存'}</button>

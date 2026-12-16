@@ -1,4 +1,5 @@
 const qualitySignals=require('../../services/quality-signal.service');
+const turnPolicy=require('../../../shared/teacher-turn-policy');
 const agreement=require('../../services/review-agreement.service');
 const graph = require('../../services/lesson-evidence-graph.service');
 const execution = require('../../services/teacher-execution.service');
@@ -108,11 +109,13 @@ function register(ipcMain, getDeps) {
     const { artifact: a, notebook, artifacts } = await svc.read(db, p);
     execution.assertBasis({notebook,artifacts},p);
     const question = p.mode === 'question';
-    if(!question && agreement.explicitRead(p.instruction))throw Error('本轮只审核，请点「先问助手」。正文未改动。');
+    const editing=turnPolicy.resolveEdit(p.instruction);
+    if(!question && editing.readOnly)throw Error('本轮只审核，请点「先问助手」。正文未改动。');
     const screenshotText = require('../../services/conversation-screenshot.service').clean(p.screenshotText);
     const batch = p.mode === 'findings' || p.mode === 'whole' || p.mode === 'screenshot';
     const editable = revisionFields(p.stage, a.content);
     const field = editable.find(f => JSON.stringify(f.path) === JSON.stringify(p.path));
+    if(!question && !batch && field && !turnPolicy.fieldAllowed(editing,field.path))throw Error('当前位置不在本轮可修改范围内，请核对需要修改的位置。');
     if (!batch && !question && !field) throw new Error('请选择可编辑的正文位置');
     const instruction = String(p.instruction || '').trim();
     if (!instruction || instruction.length > 4000) throw new Error('请填写一项明确的修改要求（最多4000字）');
@@ -127,7 +130,8 @@ function register(ipcMain, getDeps) {
     }
     const previousDraft = !batch && typeof p.previousDraft === 'string' && p.previousDraft.length <= 24000
       ? p.previousDraft : undefined;
-        let candidates = batch ? batchFields(p.stage, editable) : [];
+    let candidates = batch ? batchFields(p.stage, editable).filter(f=>turnPolicy.fieldAllowed(editing,f.path)) : [];
+    if(batch&&editing.allowed&&p.mode!=='screenshot')throw Error('本轮只修改指定标题，请先选择一处对应的标题。');
     if (p.mode === 'screenshot' && p.pageNumber != null) {
       if (p.stage !== 'ppt' || !Number.isSafeInteger(p.pageNumber)) throw Error('请指定有效课件页码。');
       candidates = candidates.filter(item => item.pageNumber === p.pageNumber);
@@ -241,6 +245,8 @@ function register(ipcMain, getDeps) {
         new Set(changes.map(change => JSON.stringify(change?.path))).size !== changes.length)
       throw new Error('修改清单无效或含重复位置');
     agreement.checkOffer(p,changes);
+    const editing=turnPolicy.resolveEdit(p.instruction);
+    if(changes.some(change=>!turnPolicy.fieldAllowed(editing,change.path)))throw Error('候选包含应保留的位置，本轮尚未写入。');
     const op = execution.operation(p,changes);
     const state = await svc.read(db,{...p,version:undefined});
     const a=state.artifact;
