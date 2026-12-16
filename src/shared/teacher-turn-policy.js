@@ -40,12 +40,28 @@ function requestedParts(clause) {
   // A generic container is not authority to replace that entire container.
   return [...positions,...parts.filter(k=>!['body','讲稿','口播','旁白'].includes(k))];
 }
+// An interrogative or a request to analyse is not evidence of a mutation.
+// Allow a separate, explicit edit after a review, still subject to adoption.
+const enquiry=/(?:请问|能否|可否|是否|要不要|是不是|有没有必要|值不值得|哪些|哪儿|为什么|为何|如何|有无|你觉得|你认为|我想知道|只想知道|值得(?:修改|调整)|有什么|怎么|对吗|合适吗|吗$)/;
+const readTask=/(?:核对|核查|审核|查验|核实|审查|检查|评审|审阅|复核|复查|复算|验算|核算|检验|对照|评估|点评|解释|分析|讨论|给出理由|提供建议|提出建议|看看|比对|评价)/;
+function requestsAssessment(clauses){
+  return clauses.some(c=>{
+    const task=readTask.exec(c);
+    if(!task)return false;
+    const after=c.slice(task.index+task[0].length);
+    // A stage name followed by an allocation is a planning instruction.
+    if(/^(?:环节|活动)?(?:预?留|用|安排|分配|占|为|设为|增加|减少)\d+(?:分钟|分|学时|课时)/.test(after))return false;
+    const lead=c.slice(0,task.index);
+    return !!after||!lead||/(?:请|请你|帮我|代我|需要|麻烦|重新|直接|先|仅|一下|逐一|逐项|进行|仔细|完整)$/.test(lead);
+  });
+}
 function resolveEdit(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
   const edited=new Set(),kept=new Set();
   const closed={readOnly:true,allowed:[],protected:[]};
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
+  if(/(?:还没|并没|没有|未曾|尚未|暂未|未)(?:有)?(?:明确)?(?:同意|批准|授权|允许|确认)(?:你|您|助手)?(?:进行|开始|动笔|直接)?(?:修|改|更|调整|起草|生成|编辑|重写|润色|写入)/.test(gateText))return closed;
   const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且?|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
   let intentional=false,globalStop=false,localStop=false;
   for(const clause of clauses){
@@ -53,6 +69,7 @@ function resolveEdit(instruction){
     const parts=requestedParts(clause);
     const before=action?clause.slice(0,action.index):'';
     const negative=action&&withhold.test(before);
+    if(action&&!negative&&(enquiry.test(before)||/^(?:建议|意见|理由|的必要性|方案是否|思路)/.test(clause.slice(action.index+action[0].length))))return closed;
     const hold=negative||noChanges.test(clause);
     if(hold){
       if(negative)localStop=true;
@@ -75,7 +92,7 @@ function resolveEdit(instruction){
   if(generalRead(general))return closed;
   // A preservation clause is a constraint on an explicitly requested action,
   // including a draft button. It is never itself an approval or a general veto.
-  if(!intentional&&localStop)return closed;
+  if(!intentional&&(localStop||requestsAssessment(clauses)||enquiry.test(raw)||/[?？]/.test(raw)))return closed;
   return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept]};
 }
 const explicitRead=instruction=>resolveEdit(instruction).readOnly;

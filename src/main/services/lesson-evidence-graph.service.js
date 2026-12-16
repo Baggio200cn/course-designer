@@ -9,20 +9,16 @@ function scopeFor(a) {
   return ['schedule','report','material'].includes(a.stage) || !Number.isSafeInteger(n) || n<1 ? null : [n];
 }
 // These checks request a review. They cannot decide whether a student actually learned.
-function practical(objective) {
-  const action=String(objective||'').split(/[，。；,;]/).filter(s=>!/(?:无需|不要求|不做|不用|禁止|仅需了解|了解|描述|说出|列举|辨认|识别|阐述|解释).{0,12}(?:操作|制作|加工|实操|工艺|步骤|原理|方法|流程)/.test(s));
-  return action.some(s=>/制作|做出|缝制|缝合|制成|实操|完成样片|独立操作|实作|独立装配|组装|接线|裁剪|亲手|焊接|搭建|实地测量|完成.{0,5}(?:调试|装配|安装|修复)/.test(s));
-}
-function observable(evidence) {
-  return String(evidence||'').split(/[，、。；,;]/).some(s=>{
-    if(/(?:不提交|未交|不需要|不用|无需|不作|免交|不做|不操作|只需回答|不包含|不要求)/.test(s))return false;
-    const proof=/样片|作品|实物|操作记录|成品|实作|现场演示|现场操作|操作演示|实操记录|样品|实测(?:值|结果|数据)|过程(?:记录|照片|视频|录像)|操作(?:照片|视频|录像)|实拍|制品|实训记录|接线图与实物|演示视频|装配视频|样布|试样|成衣|装配件|检测单|实验记录|缝好的布片/.test(s);
-    return proof&&!/选择题|单选|多选|判断题|填空|选出|勾选|只答|笔试|名称|背诵/.test(s);
-  });
+const {concrete,observable,practical}=require('./review-action.service');
+function assignedWork(unit,key){
+  if(key==='questions'&&/^(?:single|multi(?:ple)?|(?:true_?)?false|choice|judg(?:e|ment)?|选择|判断|单选|多选)$/i.test(unit.type||unit.kind))return false;
+  const task=[unit.instruction,unit.prompt,unit.text,unit.requirement,unit.description,unit.task,unit.question,unit.stem,unit.deliverable]
+    .filter(v=>typeof v==='string').join('。');
+  return observable(task);
 }
 function align(plan, lesson, documents=[]) {
   const links=[], unknown=[], issues=[];
-  const sources=[],targets=[],tasks=[];
+  const sources=[],targets=[],tasks=[],fulfilment=[];
   const edge=(from,to)=>links.push([from,to]);
   const activities=lesson.activities||[];
   const expected=new Set(activities.flatMap(a=>a.pointIds||[]));
@@ -44,14 +40,13 @@ function align(plan, lesson, documents=[]) {
     if(!work.length) issues.push(point.title+'尚无对应的练习或复核任务');
     else if(!work.some(a=>a.evidence?.trim())) issues.push(point.title+'缺少可核对的学员交付物');
     const production=practical(point.objective||point.title);
+    if(production)fulfilment.push({goal,title:point.title,state:'unverified',units:[]});
     if(production && work.length && !work.some(a=>observable(a.evidence)))
       issues.push(point.title+'需要核对是否有实际操作作品或过程证据');
     for (const a of work) {
       const task='task/'+lesson.session+'/'+activities.indexOf(a);
       edge(goal,task);
-      const criteria=[a.teacherAnswer,a.rubric,a.criteria,a.lab?.acceptance].some(v=>
-        (typeof v==='string'&&v.trim()&&!/^(?:略|待补|待定)$/.test(v.trim()))||
-        (!!v&&typeof v==='object'&&Object.keys(v).length>0));
+      const criteria=[a.teacherAnswer,a.rubric,a.criteria,a.lab?.acceptance,a.experiment?.acceptance].some(v=>concrete(v));
       tasks.push({goal,task,minutes:a.minutes,kind:a.kind,practical:production,
         delivered:!!a.evidence?.trim(),observable:observable(a.evidence),criteria});
       if(a.evidence?.trim()) {
@@ -61,12 +56,14 @@ function align(plan, lesson, documents=[]) {
       }
     }
   }
+  const assessments=[];
   for(const doc of documents) {
     if(doc.status==='deleted'||getArtifactLessonNumber(doc)!==Number(lesson.session))continue;
-    const c=doc.content||{},docVersion=version(doc);
-    for (const key of ['pages','pptPages','questions','assignments','shots']) {
+    const c=doc.content||{};
+    for (const key of ['pages','pptPages','questions','assignments','tasks','shots']) {
       if(!Array.isArray(c[key]))continue;
       c[key].forEach((unit,i)=>{
+        if(!unit||unit.status==='deleted')return;
         const id=doc.id+'/'+key+'/'+(i+1);
         const ids=Array.isArray(unit?.pointIds)?unit.pointIds:unit?.pointId?[unit.pointId]:[];
         const known=ids.filter(pid=>expected.has(pid));
@@ -84,14 +81,27 @@ function align(plan, lesson, documents=[]) {
         const unknownSource=(!known.length&&!viaPage)||known.length!==ids.length;
         const label=stageName+' 第'+(i+1)+'项';
         if(unknownSource)unknown.push(label+'来源');
-        targets.push({id,label,version:docVersion,unknown:unknownSource});
+        const unitVersion=version({id,content:unit,confirmed:doc.confirmed,dirty:doc.dirty});
+        targets.push({id,label,version:unitVersion,unknown:unknownSource});
+        if((doc.stage==='quiz'&&key==='questions')||(doc.stage==='homework'&&['assignments','tasks'].includes(key))){
+          const trusted=!!doc.confirmed&&!doc.dirty&&!unit.dirty&&unit.confirmed!==false&&!/stale|superseded|archived/.test(doc.status||'');
+          assessments.push({id,known,unknown:!known.length||unknownSource,trusted,proof:trusted&&assignedWork(unit,key)});
+        }
         edge(id,'package/'+lesson.session);
       });
     }
   }
+  // Distinguish a plan to assess from an actual assignment. A slide or a
+  // rubric alone cannot prove an opportunity for the learner to perform.
+  for(const row of fulfilment){
+    const linked=assessments.filter(u=>u.known.some(id=>'goal/'+id===row.goal));
+    row.units=linked.filter(u=>u.trusted&&!u.unknown&&u.proof).map(u=>u.id);
+    if(row.units.length)row.state='linked';
+    else if(assessments.length&&!assessments.some(u=>u.unknown)&&linked.every(u=>u.trusted))row.state='missing';
+  }
   for(const pid of expected)if(!points.some(p=>p.id===pid))unknown.push('有教学活动未关联当前知识点');
   const practice=activities.filter(a=>a.kind==='practice').reduce((total,a)=>total+a.minutes,0);
-  return {lesson:lesson.session,minutes:lesson.minutes,practice,links,tasks,targets,sources,unknown:[...new Set(unknown)],issues};
+  return {lesson:lesson.session,minutes:lesson.minutes,practice,links,tasks,targets,sources,fulfilment,unknown:[...new Set(unknown)],issues};
 }
 
 function impacted(graph,source) {

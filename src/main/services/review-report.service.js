@@ -2,6 +2,7 @@
 const {names,tech,visible}=require('./review-index.service');
 const {calculationReport,timing,writtenExpression}=require('./review-calculation.service');
 const {runBounded,literal,groundedSubjects,subjectParts}=require('./review-grounding.service');
+const {describe,countFor}=require('./review-answer.service');
 const {assess,sameSubject}=require('./review-meaning.service');
 const checks={
   原始条件:/总费用|次调用|总调用|单价|采购|已知条件|原始数据/,
@@ -140,15 +141,24 @@ function render({index,blue,instruction,previousAnswer,reply}) {
   for(const [id,x] of repaired.locked)verified.set(id,x.fact);
   for(const r of requests){
     const lines=[],results=[],previousPending=pending;
+    const expected=countFor(r.requirement);
+    const calculate=r.topics.includes('计算');
+    if(calculate||r.topics.includes('教师答案'))math ||= calculationReport(index,blue);
+    const cases=math?.caseChecks||[];
+    const shortOf=expected&&cases.length!==expected;
+    if(shortOf){
+      lines.push('要求 '+expected+' 个案例，当前能明确归属的有 '+cases.length+' 个，范围或数量待核。');
+      pending++;
+      issues.add('answer_missing');
+    }
     for(const topic of r.topics){
       if(topic==='来源对照')continue;
       if(topic==='时长'){
-        const summary=timing(index,r.requirement);
+        const summary=timing(index,r.requirement,blue);
         lines.push(...summary.lines);
         if(summary.conflict)issues.add('calculation_error');
         if(!summary.complete||summary.conflict)pending++;
       }else if(topic==='计算'){
-        math ||= calculationReport(index,blue);
         lines.push(...math.lines);
         if(math.conflict)issues.add('calculation_error');
         if(math.conflict||math.unsupported||!math.hasMath)pending++;
@@ -157,6 +167,16 @@ function render({index,blue,instruction,previousAnswer,reply}) {
         if(fact&&topic==='算式'&&math&&(math.conflict||math.unsupported||!math.hasMath)){
           const status=math.conflict?'检测到算式或单位冲突，待核' :math.unsupported?'存在未支持的表达，保留原式待核':'没有可确认的现行算式，待核';
           fact={...fact,status,conflict:math.conflict,line:'算式 · '+status+'。'};
+          verified.set(topic,fact);
+        }
+        if(topic==='教师答案'&&cases.length){
+          const conflict=cases.some(c=>c.status==='conflict');
+          const satisfied=!shortOf&&cases.every(c=>c.status==='written');
+          const status=conflict?'参考答案或分母冲突，待核':satisfied?'已写入':'部分或全部案例待核';
+          if(conflict)issues.add('calculation_error');
+          const sources=new Set(cases.flatMap(c=>c.refs.map(r=>r.source)));
+          fact={topic,status,satisfied,conflict,refs:cases.flatMap(c=>c.refs),source:[...sources],
+            line:'教师答案 · '+status+'。\n'+cases.map(describe).join('\n')};
           verified.set(topic,fact);
         }
         if(!fact){lines.push(topic+' · 已达核对上限，保留原文，请按本项重试。');pending++;issues.add('answer_missing');continue;}
@@ -168,7 +188,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
       }
     }
     const extra=r.topics.length?subjectParts(r).filter(s=>s.length>=3&&/以及|并且|[、及与和]/.test(r.requirement)&&
-      !categories.some(([re])=>re.test(s))&&!/范围|计算|步骤|视觉|来源|第.{0,4}节|上游|缺失|内容|要求|原文|［|「|“/.test(s)):[];
+      !categories.some(([re])=>re.test(s))&&!/^(?:已)?确认(?:的课程)?蓝图(?:一致|相符)?$|范围|计算|步骤|视觉|来源|第.{0,4}节|上游|缺失|内容|要求|原文|［|「|“/.test(s)):[];
     if(!r.topics.length||extra.length){
       const open=groundedSubjects(r,index,reply,extra.length?extra:undefined);
       for(const fact of open){
@@ -192,6 +212,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
   if(requests.length>1&&!/2[.、．）]|第2项/.test(reply))issues.add('answer_missing');
   const text=groups.map(({r,lines})=>r.id+'. '+(r.topics.join('、')||visible(r.requirement).slice(0,48))+'\n'+lines.join('\n')).join('\n\n');
   return {reply:text+'\n\n只读核对，未修改正文。'+(index.partial?'仅覆盖选中位置。':'')+(pending?'待核处保留原文，可按对应环节继续核对。':''),
+    ...(math?.caseChecks?.length?{caseChecks:math.caseChecks}:{}),
     checks:groups.map(({r,results,pendingItems})=>({id:r.id,topics:r.topics,pendingItems,results:results.map(({line,...rest})=>rest)})),pending,issues:[...issues]};
 }
 module.exports={plan,review,render};

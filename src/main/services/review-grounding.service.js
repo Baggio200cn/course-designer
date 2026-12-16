@@ -57,22 +57,23 @@ function assertionValues(subject,sentence) {
   if(!/^[\p{L}\d]{2,24}$/u.test(subject))return values;
   for(const piece of sentence.split(/[，,。；;！!?？\n、]/u)){
     const clause=piece.trim().replace(/^(?:[（(]?\d+[)）.、]|\s|[「“])+/u,'').replace(/[」”]+$/gu,'').trim();
-    if(!clause.startsWith(subject))continue;
-    const match=clause.slice(subject.length).match(/^\s*(?:为|是|[：:])\s*([\p{L}\d]{1,28})$/u);
+    const assertion=clause.replace(/^(?:(?:教学设计|本节课?|本课|本稿|正文|文中|原文)(?:里|中|显示|写明|指出|的|给出|规定|记载|明确)?[：:]?\s*)+/u,'');
+    if(!assertion.startsWith(subject))continue;
+    const match=assertion.slice(subject.length).match(/^\s*(?:选用|采用|使用|选取|选定|定为|设为|确定为|为|是|[：:])\s*([\p{L}\d]{1,28})$/u);
     if(!match||/^(?:否|不|未|无|非|待|应|可|暂|拟|若|大约|也许)|还是|或者|而不是|不确定|不详|未知|可能|仅供|存疑|错误/.test(match[1]))continue;
     values.push(match[1]);
   }
   return values;
 }
 function compareDeclarations(subject,hits,answer,cited,index){
-  const {validity}=require('./review-meaning.service');
+  const {validity,applicability}=require('./review-meaning.service');
   const source=hits.filter(h=>h.f.source==='current'&&h.f.quote.includes(subject));
   if(!source.length||index.partial||cited.some(m=>m[1]!=='正文')||validity(answer)!=='active')return;
   const values=new Set(),attempted=new Set(assertionValues(subject,answer));
   for(const m of cited)for(const value of assertionValues(subject,m[2]))attempted.add(value);
   if(!attempted.size)return;
   for(const {f} of source){
-    if(validity(f.quote)!=='active'||/题干|错误示例/.test(f.role)||/「|“|”|」|[？?]|例如|据说|仅举例/.test(f.quote))return;
+    if(applicability(index,f).status!=='active'||/题干|错误示例/.test(f.role)||/「|“|”|」|[？?]|例如|据说|仅举例/.test(f.quote))return;
     const candidates=assertionValues(subject,f.quote);
     if(!candidates.length)return;
     for(const value of candidates)values.add(value);
@@ -116,7 +117,7 @@ function groundedSubjects(request,index,reply,parts=subjectParts(request)) {
     const quote=top.map(({f,key})=>index.citation(f,key?new RegExp(key):null)).join('；');
     const exact=top.find(h=>h.exact);
     const matched=!!exact&&!hasWrongCitation&&!remainder&&!ambiguous&&
-      require('./review-meaning.service').validity(exact.f.quote)==='active';
+      require('./review-meaning.service').applicability(index,exact.f).status==='active';
     // Quotation integrity and its pedagogical relevance are separate claims.
     // A literal quote can cover multiple requests without sharing their wording.
     const status=matched?'引文与'+names[exact.f.source]+'吻合，是否支持本项待专业核对':
