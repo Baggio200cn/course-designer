@@ -58,7 +58,6 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   }, [asking, answer]);
   const scope = { notebookId, stage, lessonNumber };
   const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
-  const field = data?.fields.find(f => same(f.path, selected));
   const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,data?.basis,selected],instruction, setInstruction);
   async function call(method, extra = {}) {
     const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version, ...(data?.basis ? {basis:data.basis} : {}) }), ...extra });
@@ -96,12 +95,17 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   }, [openRequested, disabled]);
   if (!api?.revisionReadV2) return embedded ? <div>{children}</div> : null;
   const choose = f => { setCandidate(null);setProposal(null);setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); setTurns([]); };
-  const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
-  const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
-  const pageNumber = stage === 'ppt' && page ? Number(page[1] || page[2]) : null;
-  const numberedItem = ['quiz', 'homework'].includes(stage) && item ? Number(item[1]) : null;
-  const scoped = Boolean(pageNumber || numberedItem);
   const editing=turnPolicy.resolveEdit(instruction);
+  // Use the same resolved destination(s) as IPC. A cited example on a
+  // different page may occur before the actual edit in the sentence.
+  const kind=stage==='ppt'?'page':stage;
+  const targetNumbers=[...new Set((editing.units||[]).filter(u=>u.kind===kind).map(u=>u.n))];
+  const single=targetNumbers.length===1?targetNumbers[0]:null;
+  const page = editing.readOnly && instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
+  const item = editing.readOnly && instruction.match(/第\s*(\d+)\s*(题|项作业)/);
+  const pageNumber = stage === 'ppt' ? (page ? Number(page[1]||page[2]) : single) : null;
+  const numberedItem = ['quiz','homework'].includes(stage) ? (item ? Number(item[1]) : single) : null;
+  const scoped = Boolean(pageNumber || numberedItem);
   const limited=!!(editing.allowed?.length||editing.units?.length);
   const constrained=limited||!!(editing.except?.length||editing.protected?.length);
   const positional=turnPolicy.segment.scoped(editing);
@@ -115,6 +119,9 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
     return true;
   });
   const readOnly = editing.readOnly;
+  // A selection made before typing the current request must not leave an
+  // editor targeting a protected field. Keep the local text for later.
+  const field = (scoped || constrained ? matching : data?.fields)?.find(f => same(f.path, selected));
   const wholeLesson = !scoped && !limited && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   const transcript = lessonTranscript ? slideParagraphs(data?.fields) : [];
@@ -155,6 +162,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
     if(writing.current||readOnly)return;
     writing.current=true;
     const selectedOffer=proposal||candidate;
+    if(!selectedOffer && instruction.trim())payload={...payload,instruction:instruction.trim()};
     if(data?.basis && selectedOffer?.offer)payload={...payload,offer:selectedOffer.offer,generated:true,accepted:true,
       instruction:selectedOffer.instruction,pageNumber:selectedOffer.pageNumber};
     setBusy(true); setError('');
@@ -299,8 +307,8 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
           </div> : field ? <>
             <h3>{location(field.path)}</h3>
             <p>可以接着改当前候选文字。需要新事实时，请先核对蓝图里的资料出处。</p>
-            <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setCandidate(null);setDraft(e.target.value); setPreview(false); }} /></label>
-            <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
+            <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy || readOnly} onChange={e => { setCandidate(null);setDraft(e.target.value); setPreview(false); }} /></label>
+            <button className="wb-btn" disabled={busy || readOnly || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
             {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div></div>}
           </> : embedded ? children : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}
           {lessonTranscript && <section aria-label="本节逐页文稿" className="slide-transcript">

@@ -19,9 +19,9 @@ function generalRead(instruction){
 // Parse what may change separately from when a change is allowed. Only a
 // positively identified editing target may override a *disjoint* hold.
 // The result is an upper bound on a proposal; it never authorizes saving.
-const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更新|调整|润色|优化|补写|补充|补全|补齐|补上|补足|增加|写入|新增|加入|完善|改进|统一|改动|换成|替换|精简|缩短|改|动笔|动手|动(?!画|作|物|态))/;
+const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更新|调整|润色|优化|补写|补充|补全|补齐|补上|补足|增加|写入|新增|加入|完善|改进|统一|改动|换成|替换|精简|缩短|改|动笔|动手|(?<=[别不勿只仅准许用禁要需再])动(?!画|作|物|态))/;
 const withhold=/(?:不必|无须|不用|不要|(?<!特|分|个|区|另|鉴|识)别|勿|禁止|不得|不许|不准|先不|暂不|暂时不|无需|不再|不)(?:再|直接|擅自|着急|急着|继续|进行|去)?$/;
-const postponement=/(?:待|等(?:到)?|在).{0,14}(?:点头|批准|许可|确认|同意|审核|授权|回复|决定|说可以|通知)(?:后|之后|之前|再|才|时|[，。；,]|$)|(?:确认|批准|同意|授权|点头|回复)(?:之后|后|前|之前)(?:再|才|方|不要|不能)/;
+const postponement=/(?:待|等(?:到)?|在).{0,14}(?:点头|批准|许可|确认|同意|审核|授权|回复|决定|说可以|通知)(?:后|之后|之前|再|才|时|[，。；,]|$)|(?:确认|批准|获批|获准|同意|授权|点头|回复)(?:之后|后|前|之前)(?:再|才|方|不要|不能)/;
 const noChanges=/(?:不变|不动|保持原样|照旧|原封不动|保留(?:原样|现状)?|维持原状|不作改动|保持不变)/;
 function requestedParts(clause) {
   // Citing another paragraph as evidence never authorizes changing it.
@@ -36,8 +36,8 @@ function requestedParts(clause) {
 }
 // An interrogative or a request to analyse is not evidence of a mutation.
 // Allow a separate, explicit edit after a review, still subject to adoption.
-const enquiry=/(?:请问|能否|可否|是否|要不要|是不是|有没有必要|值不值得|哪些|哪儿|为什么|为何|如何|有无|你觉得|你认为|我想知道|只想知道|值得(?:修改|调整)|有什么|怎么|对吗|合适吗|吗$)/;
-const readTask=/(?:核对|核查|审核|查验|核实|审查|检查|评审|审阅|复核|复查|复算|验算|核算|检验|对照|评估|点评|解释|分析|讨论|给出理由|提供建议|提出建议|看看|比对|评价)/;
+const enquiry=/(?:请问|能否|可否|是否|要不要|是不是|有没有必要|值不值得|哪些|哪儿|为什么|为何|如何|有无|你觉得|你认为|我想知道|只想知道|值得(?:修改|调整)|有何|有什么|怎么|对吗|合适吗|吗$)/;
+const readTask=/(?:核对|核查|审核|查验|核实|审查|检查|评审|审阅|复核|复查|复算|验算|核算|检验|对照|评估|点评|解释|分析|讨论|谈谈|说说|讲讲|评价一下|给出理由|提供建议|提出建议|看看|比对|评价)/;
 function requestsAssessment(clauses){
   return clauses.some(c=>{
     const task=readTask.exec(c);
@@ -49,6 +49,45 @@ function requestsAssessment(clauses){
     return !!after||!lead||/(?:请|请你|帮我|代我|需要|麻烦|重新|直接|先|仅|一下|逐一|逐项|进行|仔细|完整)$/.test(lead);
   });
 }
+// A single directive may juxtapose a positive and a negative verb without
+// punctuation. Split at a change of polarity, not at the first field name.
+// The object of a replacement and the source of an analogy are read-only.
+function directives(raw){
+  const boundaries=/[，。！？；,;!?\n]|(?:但(?:是)?|并且?|同时|而)(?=不|别|只|仅|请|保留|暂)/;
+  const polarity=/(?:只|仅)(?=修改|调整|润色|改|动|替换|更新|补)|(?:先|暂时|暂)?(?:不要|不用|勿|别|不)(?=改|修改|调整|润色|动|替换|更新)|保留|保持原样/g;
+  return raw.split(boundaries).filter(Boolean).flatMap(c=>{
+    const parts=[];
+    let from=0;
+    for(const cut of c.matchAll(polarity)){
+      const previous=c.slice(from,cut.index);
+      if(!previous||!(editVerb.test(previous)||noChanges.test(previous)))continue;
+      if(!requestedParts(previous).length&&!fields.destinations(previous).length)continue;
+      parts.push(previous);
+      from=cut.index;
+    }
+    parts.push(c.slice(from));return parts;
+  });
+}
+function editingTarget(text){
+  // Normalize both page notations before resolving a citation. Never infer
+  // permission from the number mentioned inside the replacement sentence.
+  const normalized=text.replace(/(?<![a-z0-9])p([0-9０-９]+)(?![a-z0-9])/gi,'第$1页');
+  let target=normalized;
+  const action=editVerb.exec(normalized);
+  if(!action)return target;
+  const lead=normalized.slice(0,action.index);
+  const ref=/(?:依据|根据|按照|按|参考|参照|借鉴|引用|摘自|取自|来源|沿用|来自|对照)(?:原始)?(?:资料|课本|教材|课文|素材|备课稿|原文|附件|文档)?(?:的)?第[零一二三四五六七八九十两0-9０-９]+(?:个)?(?:分镜|镜头|镜|项作业|道题|题|页|自然段|段)/.exec(lead);
+  if(ref){
+    const trailing=lead.slice(ref.index+ref[0].length).match(/[把将].+$/)?.[0]||'';
+    target=lead.slice(0,ref.index)+trailing+normalized.slice(action.index);
+  }
+  const change=/(?:改写|修改|替换|更换|调整|更新|换|写|改)(?:成|为|作)/.exec(target);
+  if(change){
+    const previous=target.slice(0,change.index);
+    if(requestedParts(previous).length||fields.destinations(previous).length)target=previous+change[0];
+  }
+  return target;
+}
 function resolveEdit(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
   const edited=new Set(),kept=new Set(),units=[],except=[];
@@ -56,16 +95,21 @@ function resolveEdit(instruction){
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
   if(/(?:还没|并没|没有|未曾|尚未|暂未|未)(?:有)?(?:明确)?(?:同意|批准|授权|允许|确认)(?:你|您|助手)?(?:进行|开始|动笔|直接)?(?:修|改|更|调整|起草|生成|编辑|重写|润色|写入)/.test(gateText))return closed;
-  const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且?|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
+  const clauses=directives(raw);
   let intentional=false,globalStop=false,localStop=false,exclusive=false;
   for(const clause of clauses){
     const action=editVerb.exec(clause);
-    const parts=requestedParts(clause);
+    const target=editingTarget(clause);
+    const parts=requestedParts(target);
+    // A request to add both workings and an answer can be satisfied in a
+    // prose field. This never grants edit rights over a quiz answer alone.
+    if(parts.includes('answers')&&/(?:计算过程|推导过程|解题过程|演算过程|算式)/.test(target)&&/(?:补|增加|添加|加入|写入)/.test(target))
+      parts.push('body');
     const before=action?clause.slice(0,action.index):'';
     const negative=action&&withhold.test(before);
     if(action&&!negative&&(enquiry.test(before)||/^(?:建议|意见|理由|的必要性|方案是否|思路)/.test(clause.slice(action.index+action[0].length))))return closed;
     const hold=negative||noChanges.test(clause);
-    const targets=fields.destinations(clause).map(u=>({...u,fields:parts}));
+    const targets=fields.destinations(target).map(u=>({...u,fields:parts}));
     if(hold){
       if(negative)localStop=true;
       if(!parts.length&&!targets.length&&negative&&!/其他|其余|别的/.test(clause))globalStop=true;
@@ -85,7 +129,8 @@ function resolveEdit(instruction){
   if(position&&kept.has('body'))return closed;
   if(!position&&[...kept].some(segment.positional)&&[...edited].some(k=>!['title','subtitle'].includes(k)))return closed;
   const named=edited.size>0&&![...edited].some(k=>k==='body');
-  const narrow=position||intentional&&named&&([...edited].every(fields.headings)||exclusive||kept.size>0);
+  const mixedBody=edited.has('body')&&edited.has('answers')&&edited.size===2;
+  const narrow=position||intentional&&(named||mixedBody)&&([...edited].every(fields.headings)||exclusive||kept.size>0||units.length>0||mixedBody);
   const independent=narrow&&(kept.size||except.length)&&[...kept].every(k=>!edited.has(k));
   const general=independent?clauses.filter(c=>!(requestedParts(c).some(k=>kept.has(k))||except.length&&fields.destinations(c).length&&(noChanges.test(c)||withhold.test(c.split(editVerb)[0])))).join('，'):raw;
   if(generalRead(general))return closed;
