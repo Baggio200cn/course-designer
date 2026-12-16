@@ -27,6 +27,24 @@ async function run(db, name) {
   assert.equal(result.reply,'汇总审核');
   assert.equal(parts.join(''),longText);
   await assert.rejects(audit({chatJson:async()=>'未完',lastMeta:{finishReason:'length'}},input),/截断/);
+  // A single draft and its references must not become rival draft reviews.
+  for (const size of [18000,40000]) {
+    const calls=[];
+    await audit({chatJson:async ({userPrompt})=>{
+      const data=JSON.parse(userPrompt);
+      calls.push(data);
+      return '本段摘录';
+    }},{fields:[{label:'实验操作',text:'先预测再拖动滑块'}],
+      blueprintEvidence:{state:'已确认',activities:[{text:'蓝图参考'}]},
+      prep:{state:'已确认',text:'上'.repeat(size)}});
+    const final=calls.at(-1);
+    assert.equal(final.fields?.[0].text,'先预测再拖动滑块','汇总必须直接看到已保存正文');
+    if(size===18000) assert.equal(calls.length,1);
+    else {
+      assert(final.notes.every(n=>n.source.startsWith('上游')));
+      assert(calls.slice(0,-1).every(c=>new Set(c.fields.map(f=>f.source)).size===1));
+    }
+  }
   const nb = await db.createNotebook({ name: 'revision test' });
   const handlers = new Map();
   require('../src/main/ipc/v2/revision.handlers').register({ handle: (ch, fn) => handlers.set(ch, fn) }, () => ({ db }));

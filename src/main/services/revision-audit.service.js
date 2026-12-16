@@ -65,27 +65,46 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
   }
   const { text, ...preparationEvidence } = prep;
   if (text) rows.push({source:'上游备课稿',label:'已确认正文',text});
-  const parts = batches(rows);
   const base = {...request, blueprintEvidence:basis, preparationEvidence};
+  const synthesis = '这是同一份当前正文及不同来源的参考资料。只凭当前正文原文或其带位置摘录判断是否写入。分段是技术切分，不是不同版本。某段未提及不能否定其他段的明文证据。不得要求教师重传已提供的材料。';
+  // Keep raw evidence within a bounded 32k serialized character budget.
+  const direct = JSON.stringify(rows).length <= 32000;
+  const current = rows.slice(0,fields.length);
+  const retain = !direct && JSON.stringify(current).length <= 16000;
+  const sources = new Map();
+  for (const row of retain ? rows.slice(fields.length) : rows) {
+    if (!sources.has(row.source)) sources.set(row.source,[]);
+    sources.get(row.source).push(row);
+  }
+  const parts = direct ? [rows] : [...sources.values()].flatMap(group=>batches(group));
   if (parts.length > 24) throw Error('本次审核超过 24 段，请选定正文位置或缩小上游材料范围。正文未改动。');
   let reply;
-  if (parts.length === 1) reply = await ask(client, {...base,fields:parts[0]}, '');
+  if (direct) reply = await ask(client, {...base,fields:rows}, synthesis);
   else {
     let notes = [];
     for (const [i,part] of parts.entries()) {
-      const result = await ask(client, {...base, fields:part, segment:[i+1,parts.length]},
-        '只提取本段与问题有关的证据，标明来源、位置、数字、算式和条件。不得据局部判定整稿缺失。限约600字。', true);
-      notes.push({label:'第'+(i+1)+'段',text:result});
+      const source = part[0].source;
+      const result = await ask(client, {...base,fields:part,segment:[i+1,parts.length]},
+        '本批仅含'+source+'。仅摘录相关原句、位置、数字、算式和条件，不评价其他来源，不判断缺失，不补写答案。限约600字。',true);
+      notes.push({source,label:'摘录'+(i+1),text:result});
     }
-    while (batches(notes).length > 1) {
+    for (let round=0; batches(notes).length > 1; round++) {
+      if (round >= 4) throw Error('审核记录过长，请分项提问。正文未改动。');
       const next = [];
-      for (const group of batches(notes)) next.push({label:'合并核查',text:await ask(client,{...base,notes:group},
-        '归并证据，保留来源、位置、数值和缺口，不作全稿结论。限约800字。',true)});
-      if (next.length >= notes.length) throw Error('审核记录过长，请分项提问。正文未改动。');
+      for (const source of sources.keys()) {
+        const selected = notes.filter(n=>n.source===source);
+        if (selected.length===1 && JSON.stringify(selected).length<=4000) {
+          next.push(...selected);
+          continue;
+        }
+        for (const group of batches(selected)) next.push({source,label:'归并摘录',text:await ask(client,{...base,notes:group},
+          '仅归并同一来源的证据，保留位置和原句，不作全稿结论。限约800字。',true)});
+      }
+      if (JSON.stringify(next).length >= JSON.stringify(notes).length) throw Error('审核记录过长，请分项提问。正文未改动。');
       notes = next;
     }
-    reply = await ask(client,{...base,notes},'综合所有分段证据回答，跨段断开的内容不得推测。');
+    reply = await ask(client,{...base,notes,...(retain ? {fields:current} : {})},synthesis+'摘录没有覆盖的问题标明待核，禁止凭摘要宣称全文没有缺项。');
   }
-  return {reply, coverage:{fields:fields.length,segments:parts.length,preparation:prep.state,blueprint:blueprintEvidence.state}};
+  return {reply, coverage:{fields:fields.length,segments:parts.length + Number(retain),preparation:prep.state,blueprint:blueprintEvidence.state}};
 }
 module.exports = { preparation, audit, readable, batches };
