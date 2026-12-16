@@ -47,7 +47,20 @@ async function run(){
   assert.equal(results[0].file,results[1].file);
   assert.notEqual(results[0].artifactHash,results[1].artifactHash);
   assert.notEqual(results[0].sha256,results[1].sha256);
-  console.log(JSON.stringify({local:'PGlite',providerCalls:0,results},null,2));
+  // Outdated ownership or ambiguous pre-registry history must never appear verified.
+  const bind=[db.tenant,nb.id];
+  for(const statement of [
+    'UPDATE course_archive_files SET artifact_id=0 WHERE tenant=$1 AND notebook_id=$2',
+    'DELETE FROM course_archive_files WHERE tenant=$1 AND notebook_id=$2'
+  ]){
+    await pg.query(statement,bind);
+    const lesson=(await listCourseLibrary({db,notebookId:nb.id})).stages.find(s=>s.stage==='lecture');
+    assert.equal(lesson.files.length,1);
+    const [slot]=lesson.files;
+    assert(slot.versionPending&&!slot.archived&&!slot.external&&!slot.artifactId);
+    assert(lesson.missing[0].versionPending);
+  }
+  console.log(JSON.stringify({mismatchProtected:true,legacyDuplicateProtected:true,local:'PGlite',providerCalls:0,results},null,2));
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   await pg.closeAll();
