@@ -15,15 +15,19 @@ function ordinal(s){
   }
   return positive(v+d);
 }
-const lesson=/第\s*([0-9０-９零〇一二两三四五六七八九十百]+)\s*(?:节(?:课)?|课时|课(?!程|堂|件))/g;
+// Ordinals are structural markers. Recognise both directions (第2讲 and 讲次二)
+// and keep an offset in the source rather than rewriting it before indexing.
+const digits='[0-9０-９零〇一二两三四五六七八九十百]+';
+const lesson=new RegExp('(?:第\\s*('+digits+')\\s*(?:节(?:课)?|课时|堂课|讲(?!解|师|述)|课(?!程|堂|件))|(?:课次|讲次|课时编号|讲座编号|场次)\\s*[#：:]?\\s*('+digits+'))','g');
+const lessonId=m=>ordinal(m[1]||m[2]);
 const activity=/(?:第\s*([0-9０-９一二两三四五六七八九十百]+)\s*(?:项活动|个活动|个任务)|(?:教学活动|活动|任务)\s*([0-9０-９一二两三四五六七八九十百]+|[甲乙丙丁戊己庚辛壬癸]|[A-Za-z](?![A-Za-z])))/g;
 const unit=/第\s*([0-9０-９一二两三四五六七八九十百]+)\s*(?:单元|章)/g;
 const common=/(?:全课通用|全课程通用|各课次通用|各节共用|所有课次|每节课都|整门课通用)/g;
 const activityId=m=>ordinal(m[1]||m[2])||m[2].toUpperCase();
-const signals=(text,re,parse=m=>ordinal(m[1]))=>Array.from(String(text||'').matchAll(re),parse).filter(Boolean);
+const signals=(text,re,parse=re===lesson?lessonId:m=>ordinal(m[1]))=>Array.from(String(text||'').matchAll(re),parse).filter(Boolean);
 const unique=l=>[...new Set(l.filter(Boolean))];
 function numberOf(x){
-  return ordinal(x?.lessonNumber??x?.session??x?.lessonNo);
+  return ordinal(x?.lessonNumber??x?.session??x?.lessonNo??x?.lectureNumber);
 }
 function sourceMeta(root,path){
   // Never assume array order equals a lesson number. Inspect the saved node.
@@ -44,21 +48,27 @@ function sourceMeta(root,path){
   return meta;
 }
 // Ranges are offsets into the original unmodified field, including Markdown line breaks.
-function ranges(text,{lessonNumber,chapter,activity:act},filter,{allowUnmarked=true,carry={}}={}){
+function ranges(text,{lessonNumber,chapter,activity:act},filter,{allowUnmarked=true,carry={},continuation}={}){
   const marks=[];
-  for(const [re,key,read] of [[lesson,'lessonNumber',m=>ordinal(m[1])],[common,'lessonNumber',()=>'*'],
+  for(const [re,key,read] of [[lesson,'lessonNumber',lessonId],[common,'lessonNumber',()=>'*'],
     [activity,'activity',activityId],[unit,'chapter',m=>ordinal(m[1])]]){
     for(const m of text.matchAll(re)){
       const n=read(m);
       if(n)marks.push({at:m.index,key,n});
     }
   }
-  if(filter.lesson&&marks.some(m=>m.key==='lessonNumber')){
-    for(const m of text.matchAll(/(?:^|[。！？；，,\n])\s*(?:本节课?|这节课|本课(?!程))/g)){
-      marks.push({at:m.index,key:'lessonNumber',n:filter.lesson});
+  // A relative expression under a foreign heading still belongs to that heading.
+  // A new explicit lesson / common marker is required to cross its boundary.
+  let depth=carry.depth;
+  for(const m of text.matchAll(/^[ \t]*(#{1,6})\s+([^\r\n]+)/gm)){
+    const level=m[1].length;
+    if(signals(m[2],lesson).length||signals(m[2],common).length)depth=level;
+    else if(depth&&level<=depth){
+      marks.push({at:m.index,key:'lessonNumber',n:'?'});
+      depth=level;
     }
   }
-  if(lessonNumber&&filter.lesson&&lessonNumber!==filter.lesson)return [];
+  if(lessonNumber&&lessonNumber!=='*'&&filter.lesson&&lessonNumber!==filter.lesson)return [];
   if(chapter&&filter.chapter&&chapter!==filter.chapter)return [];
   if(act&&filter.activity&&filter.activity!==act)return [];
   const out=[];
@@ -69,6 +79,7 @@ function ranges(text,{lessonNumber,chapter,activity:act},filter,{allowUnmarked=t
     const L=state.lessonNumber;
     if(!filter.lesson&&!allowUnmarked&&L!=='*')return;
     if(filter.lesson&&L!=='*'&&(L?L!==filter.lesson:(!allowUnmarked||contextual)))return;
+    if(L==='?')return;
     if(filter.chapter&&filter.chapter!==state.chapter)return;
     if(filter.activity&&filter.activity!==state.activity)return;
     if(!filter.lesson&&filter.course&&L&&L!=='*')return;
@@ -76,11 +87,12 @@ function ranges(text,{lessonNumber,chapter,activity:act},filter,{allowUnmarked=t
   }
   for(const m of marks.sort((a,b)=>a.at-b.at)){
     emit(m.at);start=m.at;
-    if(m.key==='chapter'){state.lessonNumber=lessonNumber;state.activity=act;}
+    if(m.key==='chapter'){state.lessonNumber=lessonNumber||(state.lessonNumber?'?':undefined);state.activity=act;}
     if(m.key==='lessonNumber')state.activity=act;
     state[m.key]=m.n;
   }
   emit(text.length);
+  if(continuation)Object.assign(continuation,state,{depth});
   return out;
 }
 function project({fields,blueprintEvidence:blue,prep,request,findings,notebookId}) {
@@ -98,13 +110,20 @@ function project({fields,blueprintEvidence:blue,prep,request,findings,notebookId
   const applies=x=>!x||!(x.notebookId!=null&&notebookId!=null&&String(x.notebookId)!==String(notebookId))&&
     (!numberOf(x)||!which||numberOf(x)===which);
   const meta={...filter,courseKey,blocked,excluded:0,uncertain:!!filter.course};
-  function select(f,kind,allowUnmarked) {
+  function select(f,kind,allowUnmarked,carry,continuation) {
     if(!applies(f)){meta.excluded++;return [];}
     const label=String(f.label||'');
-    const owner=numberOf(f)||signals(label,lesson)[0];
+    const labelOwners=unique(signals(label,lesson));
+    if(labelOwners.length>1||numberOf(f)&&labelOwners.some(n=>n!==numberOf(f))){
+      meta.excluded++;meta.uncertain=true;
+      if(continuation)continuation.lessonNumber='?';
+      return [];
+    }
+    const owner=numberOf(f)||labelOwners[0]||(signals(label,common,()=>'*').length?'*':undefined);
+    if(continuation&&owner)Object.assign(continuation,{lessonNumber:owner,activity:undefined});
     const scope={lessonNumber:owner,chapter:ordinal(f.chapter)||signals(label,unit)[0],
       activity:f.activity||signals(label,activity,activityId)[0]};
-    const selected=ranges(f.text,scope,filter,{allowUnmarked});
+    const selected=ranges(f.text,scope,filter,{allowUnmarked,carry,continuation});
     if(selected.map(x=>x.text).join('').trim()!==f.text.trim())meta.excluded++;
     return selected.map(({text,start,end,lessonNumber,activity,chapter})=>{
       const L=lessonNumber||(allowUnmarked?which:undefined);
@@ -114,7 +133,20 @@ function project({fields,blueprintEvidence:blue,prep,request,findings,notebookId
     });
   }
   if(blocked)return {fields:[],meta};
-  const body=fields.flatMap((f,i)=>select({...f,label:f.label||'第'+(i+1)+'项'},'current',!courseStages||!multi||!!numberOf(f)));
+  // Only continue a heading in ordered sections of the same document. A nested
+  // structured artifact must not inherit the owner of an unrelated sibling.
+  const continuations=new Map();
+  const body=fields.flatMap((f,i)=>{
+    if(!applies(f)){meta.excluded++;return [];}
+    const parent=JSON.stringify(f.path?.slice(0,-1)||[]);
+    const explicit=numberOf(f)||signals(f.label,lesson).length||signals(f.label,common,()=>'*').length;
+    const carry=explicit?{}:continuations.get(parent)||{};
+    const next={};
+    const parts=select({...f,label:f.label||'第'+(i+1)+'项'},'current',!courseStages||!multi||!!numberOf(f),carry,next);
+    if(!numberOf(f))continuations.set(parent,next);
+    else continuations.delete(parent);
+    return parts;
+  });
   const confirmed=prep.state==='已确认'&&typeof prep.text==='string'&&prep.text.trim()&&applies(prep);
   const pieces=confirmed?select(prep,'prep',(!multi&&!filter.course)||!!numberOf(prep)):[];
   const chosen=pieces.length?{...prep,text:pieces.map(x=>x.text).join('\n')}:
