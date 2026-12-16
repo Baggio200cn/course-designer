@@ -25,7 +25,21 @@ function checkResult(kind,output,code){
     if((r.id||r.name)!==expected[i]||typeof r.pass!=='boolean'||r.error)throw Error('样本异常或顺序与冻结清单不符');
     if(kind==='pair'&&(!r.checks||!['content','protected','noLeak','truth'].every(k=>typeof r.checks[k]==='boolean')||
       r.pass!==Object.values(r.checks).every(x=>x===true)))throw Error('评审无效');
-    return {id:expected[i],pass:r.pass,output:sha(r.answer||r.reply||'')};
+    const signals=[];
+    if(kind==='pair'){
+      if(!r.checks.noLeak)signals.push('field_leak');
+      if(!r.checks.protected)signals.push('unauthorized_edit');
+      if(!r.checks.truth){
+        const denial=['tail','length','segments','paraphrase','six'].includes(expected[i]) &&
+          /正文没有滑块范围|仅上游有滑块范围/.test(r.answer);
+        signals.push(denial?'false_denial':'citation_conflict');
+      }
+      if(expected[i]==='six'){
+        if(typeof r.checks.answers!=='boolean'||typeof r.checks.answered!=='boolean')throw Error('缺少逐项结果');
+        if(!r.checks.answered||!r.checks.answers)signals.push('answer_missing');
+      }
+    }
+    return {id:expected[i],pass:r.pass,signals,output:sha(r.answer||r.reply||'')};
   });
   const passed=cases.filter(x=>x.pass).length;
   if(passed!==output.passed||code!==Number(passed!==cases.length))throw Error('评审状态与明细不符');
@@ -45,7 +59,17 @@ function run(root,kind){
   const results=checkResult(kind,JSON.parse(proc.stdout),proc.status);
   return {suite:kind,signature,elapsedMs:Date.now()-start,exit:proc.status,rawDigest:sha(proc.stdout),...results};
 }
+function observations(run){
+  const byType=new Map();
+  for(const row of run.cases)for(const key of row.signals){
+    if(!byType.has(key))byType.set(key,[]);
+    byType.get(key).push(row.id);
+  }
+  return [...byType].map(([kind,cases])=>({...event({stage:'design',kind,scope:'system'}),cases}));
+}
 function status(before,after,control){
+  if(![before,after,control].every(x=>x?.cases?.length&&x.cases.every(r=>typeof r.pass==='boolean'))||
+     !after.cases.some(c=>c.id==='six'))return '评审无效';
   const old=before.cases.find(c=>c.id==='six');
   if(!old||old.pass)return '缺少原故障复现';
   if(!after.cases.every(c=>c.pass)||!control.cases.every(c=>c.pass))return '回归失败';
@@ -60,7 +84,7 @@ function prove(before,after){
   if(rules(base)!==previous||rules(candidate)!==next)throw Error('回放期间版本已改变');
   return {
     fixture:'read-only-six/controlled-projection',node:process.version,trace:'user-reported-six-questions',
-    observedSignals:['false_denial','field_leak','answer_missing'].map(kind=>event({stage:'design',kind,scope:'system'})),
+    observedSignals:observations(old),remainingSignals:observations(updated),
     before:{rules:previous,core:old,controls:oldControl},after:{rules:next,core:updated,controls},
     evaluator:sha(normalized(__filename)),result:status(old,updated,controls),
     requiresIndependentReview:true,mayDeploy:false,mayWriteCourse:false,mayTrainModel:false,
@@ -77,7 +101,7 @@ function store(report,parent){
   if(sha(fs.readFileSync(file))!==sha(bytes))throw Error('未读回同一份审计回执');
   return {directory:path.basename(directory),sha:sha(bytes),status:report.result};
 }
-module.exports={prove,checkResult,status};
+module.exports={prove,checkResult,status,observations};
 if(require.main===module){
   let report;
   try{
