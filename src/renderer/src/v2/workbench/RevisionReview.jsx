@@ -263,7 +263,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
               {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
               {data.alignment.fulfilment?.map(row=><p key={row.goal} data-goal={row.goal} data-fit={row.state}>
                 <strong>{row.title}</strong> · {row.reason || (row.state==='linked'
-                  ? '已确认的测验或作业中有实作任务'+(row.withCriteria?.length?'及评价依据。':'，评价依据待核。')
+                  ? '已确认的测验或作业中有实作任务'+(row.withCriteria?.length&&!row.criteriaReason?'及评价依据。':'，评价依据待核。')
                   : row.state==='missing'?'已确认的测验或作业中未找到对应实作任务。':'测验或作业的版本、内容或知识点归属待核。')}
                 {row.criteriaReason && <span>{row.criteriaReason}</span>}
               </p>)}

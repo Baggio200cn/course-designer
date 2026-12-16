@@ -100,7 +100,7 @@ function align(plan, lesson, documents=[],sourceVersion) {
           const trusted=!!doc.confirmed&&!doc.dirty&&!unit.dirty&&unit.confirmed!==false&&
             !/draft|edited|stale|superseded|archived|review_needed/.test(doc.status||'')&&
             requirements.applicable(unit,lesson.session,sourceVersion);
-          assessments.push({id,known,unknown:unknownSource||!known.length,trusted,
+          assessments.push({id,label,known,unknown:unknownSource||!known.length,trusted,
             task:trusted&&!unknownSource&&known.length?learnerWork.profile(unit,key):null});
         }
         edge(id,'package/'+lesson.session);
@@ -116,14 +116,17 @@ function align(plan, lesson, documents=[],sourceVersion) {
       continue;
     }
     const linked=assessments.filter(u=>u.known.some(id=>'goal/'+id===row.goal));
-    const checks=linked.filter(u=>u.task).map(u=>({id:u.id,...learnerWork.fit(point,work,u.task)}));
+    const checks=linked.filter(u=>u.task).map(u=>({id:u.id,label:u.label,...learnerWork.fit(point,work,u.task)}));
     row.units=checks.filter(x=>x.state==='linked').map(x=>x.id);
     row.withCriteria=checks.filter(x=>x.state==='linked'&&x.standard).map(x=>x.id);
     if(row.units.length){
       row.state='linked';
-      if(!row.withCriteria.length){
-        row.criteriaReason='未找到与本项目标和作品相符的评价要求。';
-        unknown.push(row.title+'的实作评价依据');
+      // A matching assignment never masks a conflicting sibling. Retain
+      // valid task links and report each unresolved assessment separately.
+      const pending=checks.filter(x=>x.state==='linked'&&!x.standard);
+      if(pending.length){
+        row.criteriaReason=pending.map(x=>x.label.replace(/ /g,'')+'：'+(x.reason||'未找到与本项目标和作品相符的评价要求。')).join(' ');
+        for(const x of pending)unknown.push(row.title+'的实作评价依据（'+x.label+'）');
       }
       continue;
     }

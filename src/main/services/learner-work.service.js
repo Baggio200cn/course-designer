@@ -14,10 +14,8 @@ const general=new RegExp([
   '方法|原理|过程|步骤|技能|实操|练习|评价|能力|成品|作品|实物|照片|数据|情况|证明|录像|视频|结果|任务|演示|曲线|观察|要求|记录表|记录|报告|样本|说明|表格|验收|标准|考核',
   '清楚|完整|达到|适宜|一致|齐全|清晰|准确|均匀|稳定|平稳|牢固|平整|正确|符合|合理|按时|规范|合格|良好|及格|工整|有效'
 ].join('|'),'g');
-function normalize(t){
-  return t.normalize('NFKC').toLowerCase().replace(/成衣/g,'样衣')
-    .replace(/形变量/g,'变形量').replace(/针脚间距/g,'针距');
-}
+const {canonical:normalize,unannotated}=require('./learner-vocabulary.service');
+const {compareCriteria}=require('./criterion-compatibility.service');
 // A match must include a content-bearing phrase. Common schoolwork,
 // product-format, operation and grading words carry no object identity.
 function terms(t){
@@ -83,14 +81,17 @@ function activeCriteria(value){
 }
 function supports(rubric,objective,work){
   const planned=activeCriteria(work.flatMap(a=>[a.rubric,a.criteria,a.experiment?.acceptance,a.lab?.acceptance]));
-  return rubric.some(t=>!submit.test(t)&&(planned.length
-    ?planned.some(s=>intersects(s,t)||intersects(t,s))
-    :intersects(objective,t)&&/误差|符合|达标|不少于|不超过|准确|正确|稳定|均匀|完整/.test(t)));
+  const related=(s,t)=>intersects(s,t)||intersects(t,s);
+  const quantitative=compareCriteria(planned,rubric,related);
+  if(quantitative)return quantitative;
+  return {standard:rubric.some(t=>!submit.test(t)&&(planned.length
+    ?planned.some(s=>related(s,t))
+    :intersects(objective,t)&&/误差|符合|达标|不少于|不超过|准确|正确|稳定|均匀|完整/.test(t)))};
 }
 function outcomeMatches(item,source,intended){
   // Bind the nouns in a named output separately. A preceding sentence or
   // another work product cannot turn unrelated evidence into a match.
-  const noun=item.split(submit).at(-1).replace(/(?:分步|逐级|逐次|逐步|不同|各阶段)[^，。]{0,6}的/g,'');
+  const noun=unannotated(item.split(submit).at(-1)).replace(/(?:分步|逐级|逐次|逐步|不同|各阶段)[^，。]{0,6}的/g,'');
   return noun.split(/和|以及|、/u).some(part=>{
     if(!Object.values(formats).some(r=>r.test(part)))return false;
     if(!terms(part).length||intersects(source,part))return true;
@@ -113,6 +114,6 @@ function fit({objective,title},work,task){
   const required=measured?'data':formats.product.test(intended)?'product':undefined;
   if(!formatsMatch||required&&!result.some(s=>formats[required].test(s)))
     return {state:'unverified',reason:'作业要求提交的内容与蓝图中的作品或过程证据尚未对应。'};
-  return {state:'linked',standard:supports(task.rubric,source,work)};
+  return {state:'linked',...supports(task.rubric,source,work)};
 }
 module.exports={profile,fit};

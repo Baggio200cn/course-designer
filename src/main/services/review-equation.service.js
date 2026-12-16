@@ -120,4 +120,13 @@ function incomplete(text,parsed) {
   });
   return operators.length>parsed.length||parsed.some(e=>e.unitUnknown||e.unitUnverified);
 }
-module.exports={form,arithmetic,incomplete,writtenExpression};
+// Public exact value for threshold comparisons. Dimensionless readings are
+// explicit, and unknown units cannot silently become unitless quantities.
+function baseValue(decimal,unit=''){
+  const sign=decimal.startsWith('-')?-1n:1n;
+  const q=rational(decimal.replace(/^[+-]/,''));
+  if(!q||unit&&!Object.hasOwn(units,unit))return null;
+  const [n,d]=times(q,scale(unit));
+  return {n:sign*n,d,dimension:dimension(unit)};
+}
+module.exports={form,arithmetic,incomplete,writtenExpression,baseValue};
