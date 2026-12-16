@@ -144,7 +144,10 @@ async function chat(db, p, client, runtime = {}) {
   const raw = agentResult ? { reply:agentResult.reply, plan:agentResult.draft.plan } : await legacyRequest();
   if (client.lastMeta?.finishReason === 'length') throw new Error('策划回复被截断，未作为完整方案保存');
   const data = typeof raw === 'string' ? JSON.parse(raw.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '')) : raw;
-  const reply = text(data?.reply, '策划回复', 10000);
+  const discussion = require('../../shared/teacher-turn-policy').explicitRead(message);
+  if (discussion && (agentResult?.edited || mode==='plan'))throw Error('本轮只审核，没有保存任何视频修改。');
+  const rawReply = text(data?.reply, '策划回复', 10000);
+  const reply=agentResult?.edited||mode==='plan'?rawReply:require('./discussion-safety.service').checkedDiscussion(rawReply,'video');
   const plan = agentResult ? (agentResult.edited && data.plan ? validatePlan(data.plan, before, agentResult?.receipt.route==='scoped_edit' ? currentPlan.durationSec : durationSec) : null) : mode === 'plan' ? validatePlan(data.plan, before, durationSec) : null;
   if (await runtime.cancelled?.()) throw require('../api/request-utils').makeCancelledError();
   const now = await read(db, p);

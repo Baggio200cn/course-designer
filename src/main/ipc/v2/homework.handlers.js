@@ -291,8 +291,8 @@ function register(ipcMain, getDeps) {
       const ppt = findPptForLesson(items, lessonNumber);
       const instruction = String(payload.instruction || '').trim();
       if (!instruction || instruction.length > 4000) throw Error('请输入 1 至 4000 字的要求。');
-      const editing = payload.mode === 'edit';
-      if (!editing && payload.mode !== 'question') throw Error('请选择讨论或改题。');
+      const editing = payload.mode === 'edit' && !require('../../../shared/teacher-turn-policy').discussionOnly(payload);
+      if (!['edit','question'].includes(payload.mode)) throw Error('请选择讨论或改题。');
       if (editing && (!isArtifactConfirmed(lecture) || lecture.dirty)) throw Error('请先确认本节讲稿，再修改作业。');
       const service = require('../../services/homework-conversation.service');
       const tasks = homework.content.tasks;
@@ -340,7 +340,7 @@ function register(ipcMain, getDeps) {
           throw Error('未读回本次修改的完整草稿，请核对最新内容。');
         return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
-      return { success:true, data:{reply} };
+      return { success:true, data:{readOnly:true,reply:require('../../services/discussion-safety.service').checkedDiscussion(reply,'homework')} };
     } catch (error) { return { success:false, error:error.message }; }
   });
   ipcMain.handle('v2:homeworkConfirm', async (event, payload = {}) => {

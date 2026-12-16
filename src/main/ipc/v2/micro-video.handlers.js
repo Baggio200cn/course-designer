@@ -132,6 +132,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      require('../../services/discussion-safety.service').draftOnly(payload);
       const instruction = String(payload.instruction || '').trim();
       if (!instruction) return { success: false, error: '请输入修改指令（例如：第3镜时长改成8秒，口播再口语化一点）' };
       const currentPlan = payload.currentPlan;
@@ -146,11 +147,12 @@ function register(ipcMain, getDeps) {
 
       // H5：系统提示词来自 prompts/micro-video-chat-patch.md（复用 service 的 loadPrompt）
       const systemPrompt = microVideoSvc._internal.loadPrompt('micro-video-chat-patch');
+      if(JSON.stringify(currentPlan).length>16000)throw Error('当前正文超出整稿修订容量，请按章节核对。未截断原稿。');
       const userPrompt = [
         `## 老师指令\n${instruction}`,
         '',
         '## 当前方案 JSON（按上面指令做局部修改，返回完整 JSON）',
-        JSON.stringify(currentPlan).slice(0, 16000),
+        JSON.stringify(currentPlan),
       ].join('\n');
 
       let parsed;
@@ -171,6 +173,7 @@ function register(ipcMain, getDeps) {
       }, { videoTopic: currentPlan.videoTopic });
       // 节次标签随原方案继承（按节铁律：patch 不丢节次）
       if (currentPlan.lessonNumber) patched.lessonNumber = currentPlan.lessonNumber;
+      if(require('node:util').isDeepStrictEqual(patched,currentPlan))throw Error('没有检测到视频改动，原稿已保留。');
 
       return {
         success: true,

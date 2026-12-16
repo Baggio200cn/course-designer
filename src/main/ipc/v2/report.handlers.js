@@ -230,6 +230,7 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      require('../../services/discussion-safety.service').draftOnly(payload);
       const instruction = String(payload.instruction || '').trim();
       if (!instruction) return { success: false, error: '请输入修改指令（例如：特色部分突出素材直连；第四章再精炼一点）' };
       const current = payload.currentReport;
@@ -241,7 +242,8 @@ function register(ipcMain, getDeps) {
       const path2 = require('path');
       const systemPrompt = fs2.readFileSync(path2.join(__dirname, '../../../prompts/report-chat-patch.md'), 'utf8');
       const { dossier, ...editable } = current;   // dossier 不进 AI 输入（体积大且不许改）
-      const userPrompt = [`## 老师指令\n${instruction}`, '', '## 当前报告 JSON（按指令局部修改，返回完整 JSON）', JSON.stringify(editable).slice(0, 18000)].join('\n');
+      if(JSON.stringify(editable).length>18000)throw Error('当前正文超出整稿修订容量，请按章节核对。未截断原稿。');
+      const userPrompt = [`## 老师指令\n${instruction}`, '', '## 当前报告 JSON（按指令局部修改，返回完整 JSON）', JSON.stringify(editable)].join('\n');
       let parsed;
       try {
         const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 9000 });
@@ -264,6 +266,7 @@ function register(ipcMain, getDeps) {
         reflectionAndImprovement: current.reflectionAndImprovement,
         ...(dossier ? { dossier } : {}),
       };
+      if(require('node:util').isDeepStrictEqual(patched,current))throw Error('没有检测到报告改动，原稿已保留。');
       return { success: true, data: { report: patched, patchedAt: new Date().toISOString() } };
     } catch (error) {
       console.error('[v2:reportChatPatch] 异常：', error);

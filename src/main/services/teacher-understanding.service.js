@@ -74,6 +74,10 @@ async function understand(db,p,provider=require('../api/provider-config')) {
     data={kind:'clarify',reply:'本轮只审核，未起草或保存修改。请按已保存的正文逐项核对。'};
   if(data.kind==='approve'&&!policy.shortApproval(request))
     data={kind:'clarify',reply:'本轮有补充条件，上一方案尚未执行。请先核对修改范围。'};
+  if(data.kind!=='approve'){
+    const safe=require('./discussion-safety.service').checkedDiscussion(data.reply,p.stage);
+    if(safe!==data.reply)data={kind:'clarify',reply:safe};
+  }
   const shares=p.stage==='prep' && data.kind==='answer' && Array.isArray(data.practiceShares) && data.practiceShares.length
     ? formatShares(data.practiceShares,passages) : '';
   const reply=(shares||data.reply.trim()).slice(0,6000);

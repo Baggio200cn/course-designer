@@ -545,7 +545,7 @@ function register(ipcMain, getDeps) {
 
       const prepService = require('../../services/lecture-preparation.service');
       const { preparation, notebook: preparedNotebook, artifacts: lectureArtifacts } = await prepService.load(db, notebookId, Number(lessonMeta.lessonNumber));
-      const isQuestion = payload.mode === 'question';
+      const isQuestion = require('../../../shared/teacher-turn-policy').discussionOnly(payload);
       if (!isQuestion && preparation.blocking.length) return { success:false, error:preparation.blocking.join('；') };
       const previousLecture = require('../../services/lecture-context.service').boundLecture(lectureArtifacts, payload, lessonMeta.lessonNumber);
       const savedPreparation = previousLecture?.metadata?.lecturePreparation;
@@ -573,7 +573,7 @@ function register(ipcMain, getDeps) {
         if (typeof reply !== 'string' || !reply.trim() || aiClient.lastMeta?.finishReason === 'length') {
           return { success:false, error:'助手未完整返回答复，请重试。' };
         }
-        return {success:true, data:{ reply:reply.trim() }};
+        return {success:true, data:{ reply:require('../../services/discussion-safety.service').checkedDiscussion(reply.trim(),'lecture') }};
       }
       const systemPrompt = require('../../agent/prompt-assembler').assemble([{meta:{
         id:'lecture-chat-patch',type:'product_default',priority:60,source:'prompts/lecture-chat-patch.md',lifetime:'single_call',scope:'lecture'

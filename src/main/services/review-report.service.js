@@ -101,7 +101,8 @@ function render({index,blue,instruction,previousAnswer,reply}) {
   const denied=/全文.{0,8}(?:没有|缺少)|正文.{0,18}(?:没有|未写|未见|缺少|未提及)|仅(?:在|存在于)?上游|仅备课稿|均无/.test(reply);
   const protectedReview=(isChecklist||denied||requests.some(t=>t.topics.includes('原句')))&&requests.some(t=>t.topics.length);
   if(tech.test(reply))issues.add('field_leak');
-  if(/(?:已(?:经)?(?:为您|帮您)?(?:修改|写入|更新|完成修改|保存|改好|补齐|重新生成))/.test(reply))issues.add('unfulfilled');
+  const unsafe=require('../../shared/teacher-turn-policy').problem(reply);
+  if(unsafe)issues.add(unsafe);
   if(!protectedReview&&requests.length<=1){
     if(denied)issues.add('citation_conflict');
     if(issues.size)return {reply:'本轮仅核对，原稿未改动。答复含无法核实的信息，请核对正文位置后重试。',issues:[...issues],pending:1};

@@ -1,3 +1,4 @@
+import turnPolicy from '../../../../shared/teacher-turn-policy';
 import ReadingSplit from './ReadingSplit';
 import useTeacherUnderstanding from '../useTeacherUnderstanding';
 import React, { useEffect, useState } from 'react';
@@ -107,7 +108,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
       ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
-  const readOnly = /只审不改|先不改|仅查|只读|不改稿|只(?:进行)?(?:审核|核对|检查|提问|讨论|审阅)|不(?:要)?修改正文|仅(?:审核|核对|检查)/.test(instruction);
+  const readOnly = turnPolicy.explicitRead(instruction);
   const wholeLesson = !scoped && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   const transcript = lessonTranscript ? slideParagraphs(data?.fields) : [];
