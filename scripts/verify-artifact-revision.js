@@ -45,6 +45,22 @@ async function run(db, name) {
       assert(calls.slice(0,-1).every(c=>new Set(c.fields.map(f=>f.source)).size===1));
     }
   }
+  for (const original of ['总费用2000分、总调用100次，成功次数分别为50次、0次','采购35件，单价27元']) {
+    const auditCase = {instruction:'核对案例原始数据、计算过程和教师参考答案',
+      fields:[{label:'第3项',text:original+'。请独立作答。'}],
+      blueprintEvidence:{state:'ready'},prep:{state:'已确认',text:'上游答案为945元'}};
+    let seen;
+    const answer = await audit({chatJson:async ({userPrompt})=>{
+      seen=JSON.parse(userPrompt); return '请查阅证据';
+    }},auditCase);
+    assert.equal(seen.currentFacts?.[0].quote,original+'。');
+    assert.equal(seen.currentFacts[0].label,'第3项');
+    assert(!JSON.stringify(seen.currentFacts).includes('945'));
+    assert(answer.reply.includes(original));
+    await audit({chatJson:async ({userPrompt})=>{
+      assert(!JSON.parse(userPrompt).currentFacts); return '阅读';
+    }},{...auditCase,instruction:'梳理课文修辞方法'});
+  }
   const nb = await db.createNotebook({ name: 'revision test' });
   const handlers = new Map();
   require('../src/main/ipc/v2/revision.handlers').register({ handle: (ch, fn) => handlers.set(ch, fn) }, () => ({ db }));
