@@ -150,7 +150,12 @@ function render({index,blue,instruction,previousAnswer,reply}) {
         if(math.conflict)issues.add('calculation_error');
         if(math.conflict||!math.hasMath)pending++;
       }else{
-        const fact=topic==='原句'?literal(index,r.requirement):verified.get(topic);
+        let fact=topic==='原句'?literal(index,r.requirement):verified.get(topic);
+        if(fact&&topic==='算式'&&math&&(math.conflict||!math.hasMath)){
+          const status=math.conflict?'检测到算式或单位冲突，待核':'没有可确认的现行算式，待核';
+          fact={...fact,status,conflict:math.conflict,line:'算式 · '+status+'。'};
+          verified.set(topic,fact);
+        }
         if(!fact){lines.push(topic+' · 已达核对上限，保留原文，请按本项重试。');pending++;issues.add('answer_missing');continue;}
         results.push(fact);
         lines.push(fact.line);

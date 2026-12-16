@@ -2,26 +2,58 @@
 // Numeric checks never evaluate text as code. Only unambiguous quantities in the same assertion are paired.
 const {costs}=require('./learning-lab.service');
 const {names}=require('./review-index.service');
+const {validity}=require('./review-meaning.service');
 const tidy=t=>t.normalize('NFKC').replace(/[\s*]/g,'');
 const wrong=f=>f.role==='错误示例'||/不应|不正确|错误答案|误将/.test(f.quote);
 const numeric=(x)=>Number.isSafeInteger(Number(x))&&Number(x)>=0;
 const form=x=>Number.isInteger(x)?String(x):String(Number(x.toFixed(6)));
+// Recognize the entire quantity token. Unsupported units never degrade to a
+// dimensionless number. Rates retain the divisor (a person is not an attempt).
+const units={
+  元:['currency',100],角:['currency',10],分:['currency',1],
+  千米:['length',1000],米:['length',1],厘米:['length',0.01],毫米:['length',0.001],
+  千克:['mass',1000],克:['mass',1],平方米:['area',1],平方厘米:['area',0.0001],
+  秒:['time',1],分钟:['time',60],小时:['time',3600],
+  件:['piece',1],次:['attempt',1],人:['person',1],个:['item',1],组:['group',1]
+};
+function compareUnits(unit,raw,n,given) {
+  if(given===undefined)return {};
+  const val=Number(given);
+  if(n===null||!Number.isFinite(val))return {mismatch:true};
+  if(!raw||raw===unit)return {mismatch:Math.abs(val-n)>1e-6};
+  const [num,den]=unit.split('/');
+  const [claimed,per,...suffix]=raw.split('/');
+  if(!num||!Object.hasOwn(units,claimed)||!Object.hasOwn(units,num)||
+     (per!==undefined&&!Object.hasOwn(units,per))||suffix.length){
+    return {mismatch:true,unitConflict:true,unitUnknown:true};
+  }
+  const [dim,base]=units[num],[d,scale]=units[claimed];
+  if(dim!==d||(per!==undefined&&per!==den))return {mismatch:true,unitConflict:true};
+  const converted=n*base/scale;
+  const mismatch=Math.abs(val-converted)>1e-6;
+  return {mismatch,unitConflict:mismatch&&base!==scale,
+    conversion:base===scale?undefined:form(converted)+claimed+(den?'/'+den:'')};
+}
 function arithmetic(t) {
   const found=[];
-  // Do not extract the integer prefix of a decimal, a signed term or a chained expression.
-  const pattern=/(?<![\d.,负+×÷\-])(\d+)(元|分|米|千克|件|个)?([÷×])(\d+)(次|件|人|个|米)?(?![\d÷×+\-]|[.,]\d)(?:=(\d+(?:\.\d+)?)(平方米|(?:元|分|米|千克|件|个)(?:\/(?:次|件|人|个|米))?)?)?/gu;
+  // No partial exponent, signed, decimal or chained operands. Retain the whole
+  // right side up to a punctuation boundary, including unknown symbols.
+  const pattern=/(?<![\d.负+×÷\-])(\d+)(千米|厘米|毫米|米|千克|克|分钟|小时|秒|元|分|角|件|个)?([÷×])(\d+)(次|件|人|组|个|米|厘米|分钟|秒)?(?![\d÷×+\-]|[.,]\d)(?:=(\d+(?:\.\d+)?)([^\s,，。;；、!?！？:：|()（）【】「」“”"'《》\r\n]*))?/gu;
   for(const m of t.matchAll(pattern)){
     const [,a,u='',op,b,v='',given,unitGiven]=m;
-    if(!numeric(a)||!numeric(b)||/^(?:[×÷+\-=]|[.,]\d|次|件|人|个|米)/.test(t.slice(m.index+m[0].length)))continue;
+    const tail=t.slice(m.index+m[0].length);
+    if(!numeric(a)||!numeric(b)||/^(?:[×÷+\-=]|[.,]\d|次|件|人|组|个|米)/.test(tail)||
+      (m.index>1&&/\d,$/.test(t.slice(Math.max(0,m.index-2),m.index)))||
+      (given===undefined&&/^[\p{L}/%$]/u.test(tail)))continue;
     const n=op==='÷'?(Number(b)?Number(a)/Number(b):null):Number(a)*Number(b);
     if(n!==null && !Number.isSafeInteger(Math.trunc(n)))continue;
-    if(op==='×'&&u&&v&&!(u==='米'&&v==='米'))continue;
-    const unit=op==='×'?(u&&v?'平方米':u||v):u+(u&&v?'/'+v:'');
+    if(op==='×'&&u&&v&&!(u===v&&['米','厘米'].includes(v)))continue;
+    const unit=op==='×'?(u&&v?'平方'+u:u||v):u+(u&&v?'/'+v:'');
     const result=n===null?'不可计算，除数不能为零':form(n)+unit;
-    const unitConflict=!!(unitGiven&&unit&&unitGiven!==unit&&!(unit.includes('/')&&unit.split('/')[0]===unitGiven));
+    const checked=compareUnits(unit,unitGiven,n,given);
     found.push({expr:a+u+op+b+v+(n!==null&&Number(form(n))!==n?'≈':'=')+result,
-      mismatch:unitConflict||(given!=null&&(n===null||Math.abs(Number(given)-n)>1e-6)),unitConflict,
-      a:Number(a),b:Number(b),u,v,n,op,given});
+      mismatch:!!checked.mismatch,unitConflict:!!checked.unitConflict,unitUnknown:checked.unitUnknown,
+      conversion:checked.conversion,a:Number(a),b:Number(b),u,v,n,op,given});
   }
   return found;
 }
@@ -42,7 +74,12 @@ function extract(index,blueprint) {
     if(!index.verify(f))throw Error('原文校验失败');
     const t=tidy(f.quote);
     if(wrong(f)){invalid.push(f);continue;}
-    for(const eq of arithmetic(t))equations.push({...eq,ref:f});
+    if(validity(f.quote)!=='active')continue;
+    const parsed=arithmetic(t);
+    if(/\d[^，、。；=,;]{0,12}[÷×]\d/.test(t)&&parsed.length<(t.match(/[÷×](?=\d)/g)||[]).length){
+      issues.add('算式存在未支持的单位、数字或复合表达，无法完整复算，待核。');
+    }
+    for(const eq of parsed)equations.push({...eq,ref:f});
     if(!/成功/.test(t)||!/调用|请求/.test(t))continue;
     const fees=[...t.matchAll(/(?:总费用|费用合计|共计|总花费|总成本|总计费用|花费)(?:为|是|共|:)?(\d+)(分|元)(?!钟)/g)];
     const counts=[...t.matchAll(/(?:总调用(?:次数)?|调用总次数|总请求(?:次数)?)(?:为|是|共|:)?(\d+)次|(?<![\d.,负-])(\d+)次(?:调用|请求)/g)];
@@ -100,7 +137,7 @@ function calculationReport(index,blue) {
     lines.push('原文对照：调用算式 '+where(c.attempts)+'，'+(c.successes===0?
       '零成功原因 '+describeSources(zero):
       '成功算式 '+where(c.successes))+'。');
-    for(const eq of answers)if([c.attempts,c.successes].includes(eq.b))seen.add(eq);
+    for(const eq of answers)if(!eq.conversion&&[c.attempts,c.successes].includes(eq.b))seen.add(eq);
   }
   if(cases.length)lines.push('系统复算只用于核对。条件、算式与教师答案分别取证，复算结果不代表原稿已写入。');
   for(const eq of equations){
@@ -110,7 +147,9 @@ function calculationReport(index,blue) {
     const key=JSON.stringify([eq.expr,eq.mismatch,eq.given,eq.unitConflict]);
     if(printed.has(key))continue;
     printed.add(key);
-    lines.push((eq.mismatch?'算式冲突，请核对。':'')+'系统复算：'+eq.expr+'。'+index.citation(eq.ref,/[÷×]/));
+    const notice=eq.unitUnknown?'单位待核，请核对原式的单位和分母。':eq.unitConflict?'算式单位或换算结果冲突，请核对。':eq.mismatch?'算式冲突，请核对。':'';
+    const conversion=eq.conversion?'，换算为 '+eq.conversion:'';
+    lines.push(notice+'系统复算：'+eq.expr+conversion+'。'+index.citation(eq.ref,/[÷×]/));
   }
   if(!cases.length&&!equations.length)lines.push('未识别到可唯一复算的条件或算式，待核。');
   return {lines,conflict:ambiguous||issues.length>0||equations.some(eq=>eq.mismatch),count:cases.length,hasMath:!!(cases.length||equations.length)};
