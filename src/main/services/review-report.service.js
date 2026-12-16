@@ -16,7 +16,7 @@ const checks={
   滑块范围:/\d+\s*次?\s*(?:[～~—–-]|至|到)\s*\d+\s*次?/,
   步长:/步长(?:为|是)?\s*\d+|每(?:次|格)(?:调整|增减|变化|增加|移动)?\s*\d+\s*次/,
   操作步骤:/拖动|调整.{0,10}滑块|预测|操作步骤|开启|操作流程|再观察/,
-  观察记录:/(?:记录|填入|记下).{0,26}(?:成本|变化|现象|结果|测量|数据|数值)|填写.{0,16}观察表/,
+  观察记录:/(?<!调用|课堂|档案)(?:记录|填入|记下).{0,26}(?:成本|变化|现象|结果|测量|数据|数值)|填写.{0,16}观察表/,
   双色标注:/双色|两种颜色|蓝色.{0,38}绿色|绿色.{0,38}蓝色/,
   视觉规范:/字号|字重|配色|字体|色值|视觉规范|版式/
 };
@@ -66,7 +66,8 @@ function review(index,topic) {
     if(!(needle.test(f.quote)||(topic==='教师答案'&&f.role==='参考答案'&&/\d+\s*(?:分|元)?\s*÷/.test(f.quote)))||!index.verify(f))return false;
     if(topic==='验收标准'&&/目标/.test(f.location)&&!/达标|验收/.test(f.quote))return false;
     if(topic==='滑块范围'&&!/滑块|滑杆|成功次数/.test(f.quote)&&!/可调变量/.test(f.location))return false;
-    if(topic==='教师答案'&&f.role==='错误示例')return false;
+    if(topic==='教师答案'&&(f.role==='错误示例'||/匹配教师|对照教师|参照教师|请补|待补|待填|省略|答案[：:]?略/.test(f.quote)))return false;
+    if(topic==='原始条件'&&f.role==='目标'&&!/\d/.test(f.quote))return false;
     if(['算式','原始条件'].includes(topic)&&f.role==='错误示例')return false;
     return true;
   });

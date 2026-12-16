@@ -31,7 +31,8 @@ function makeIndex(fields,prep={},blue={},version,scope) {
     if(typeof text!=='string'||!text.trim()||hidden(text))return;
     const location=position(path,label,rows.length),row={source,location,text,role,path,key:rows.length,hash:hash(text)};
     rows.push(row);
-    for(const m of text.matchAll(/[^。！？；\r\n\u2028]+[。！？；]?/gu)){
+    const segmented=text.replace(/<br\s*\/?>/gi,s=>'\n'.repeat(s.length));
+    for(const m of segmented.matchAll(/[^。！？；\r\n\u2028]+[。！？；]?/gu)){
       const quote=m[0].trim();
       if(!quote)continue;
       const start=m.index+m[0].indexOf(quote), end=start+quote.length;
