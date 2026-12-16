@@ -27,7 +27,10 @@ function slideParagraphs(fields) {
   return [...pages].sort(([a],[b]) => a-b);
 }
 
-export default function RevisionReview({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled, embedded = false, lessonTranscript = false, children }) {
+export default function RevisionReview(props) {
+  return <RevisionWorkspace key={JSON.stringify([props.notebookId,props.stage,props.lessonNumber])} {...props}/>;
+}
+function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disabled, refreshToken, openRequested, initialChat, onOpenHandled, embedded = false, lessonTranscript = false, children }) {
   const screenshot = useConversationScreenshot(api);
   const [observed, setObserved] = useState('');
   const [data, setData] = useState(null);
@@ -43,9 +46,10 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const [proposal, setProposal] = useState(null);
   const [turns, setTurns] = useState([]);
   const [asking, setAsking] = useState('');
-  const retry = React.useRef(null);
+  const [candidate,setCandidate]=useState(null);
+  const retry = React.useRef(null), writing=React.useRef(false);
   const responseRef = React.useRef(null);
-  const key = JSON.stringify([notebookId,stage,lessonNumber,data?.artifactId,data?.version]);
+  const key = JSON.stringify([notebookId,stage,lessonNumber,data?.artifactId,data?.version,data?.basis]);
   const visibleTurns = turns.filter(t => t.key === key);
   const answer = visibleTurns.at(-1);
   useEffect(() => {
@@ -54,7 +58,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   const scope = { notebookId, stage, lessonNumber };
   const roleName = PRODUCT_NAME[stage] || ({ schedule: '教学进度表', report: '教学实施报告' })[stage] || '课程';
   const field = data?.fields.find(f => same(f.path, selected));
-  const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,selected],instruction, setInstruction);
+  const dialogue=useTeacherUnderstanding(api,scope,[data?.version,data?.artifactId,data?.basis,selected],instruction, setInstruction);
   async function call(method, extra = {}) {
     const result = await api[method]({ ...scope, ...(method === 'revisionReadV2' ? {} : { artifactId: data?.artifactId, version: data?.version, ...(data?.basis ? {basis:data.basis} : {}) }), ...extra });
     if (!result?.success) throw new Error(result?.error || '请求失败，请重试');
@@ -62,7 +66,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
   }
   async function refresh() {
     setBusy(true); setError('');
-    try { setData(await call('revisionReadV2')); setSelected(null); setPreview(false); setTurns([]); setObserved(''); }
+    try { setData(await call('revisionReadV2')); setCandidate(null);setProposal(null);setSelected(null); setPreview(false); setTurns([]); setObserved(''); }
     catch (e) { setError(e.message); setData(null); }
     finally { setBusy(false); }
   }
@@ -90,7 +94,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     if (!open) { setOpen(true); refresh(); }
   }, [openRequested, disabled]);
   if (!api?.revisionReadV2) return embedded ? <div>{children}</div> : null;
-  const choose = f => { setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); setTurns([]); };
+  const choose = f => { setCandidate(null);setProposal(null);setSelected(f.path); setDraft(f.text); setPreview(false); setSaved(''); setTurns([]); };
   const page = instruction.match(/(?:第\s*(\d+)\s*页|\bP(\d+)\b)/i);
   const item = instruction.match(/第\s*(\d+)\s*(题|项作业)/);
   const pageNumber = stage === 'ppt' && page ? Number(page[1] || page[2]) : null;
@@ -103,7 +107,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
       ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
-  const readOnly = /只(?:进行)?(?:审核|核对|检查|提问|讨论|审阅)|不(?:要)?修改正文|仅(?:审核|核对|检查)/.test(instruction);
+  const readOnly = /只审不改|先不改|仅查|只读|不改稿|只(?:进行)?(?:审核|核对|检查|提问|讨论|审阅)|不(?:要)?修改正文|仅(?:审核|核对|检查)/.test(instruction);
   const wholeLesson = !scoped && /全部|所有问题|整节|逐项/.test(instruction);
   const filtered = matching.filter(f => !query || (location(f.path) + f.text).toLowerCase().includes(query.trim().toLowerCase()));
   const transcript = lessonTranscript ? slideParagraphs(data?.fields) : [];
@@ -129,18 +133,23 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
     if(!understood) return dialogue.review(instruction.trim() || '核对本节全部问题并提出修改。',{fields:data?.fields,screenshot:await screenshotInput()},summary=>draftLesson(fromScreenshot,summary));
     setBusy(true); setError(''); setSaved(''); setPreview(false); setProposal(null);
     try {
-      const result = await call('revisionSuggestV2', {
+      const request = {
         screenshotText: await screenshotInput(), mode: fromScreenshot ? 'screenshot' : wholeLesson ? 'whole' : 'findings',
         ...(fromScreenshot ? { pageNumber, itemNumber: numberedItem } : {}), instruction: (instruction.trim() || '请核对本节列出的全部问题，拟好修改供我确认。')+'\n已确认的理解：'+understood,
-      });
-      if (embedded && ['design','ppt'].includes(stage) && result.changes?.length && !result.pending?.length) {
-        await applyChanges({changes:result.changes.map(({path,text})=>({path,text}))});
-      } else setProposal(result);
+      };
+      const result=await call('revisionSuggestV2', request);
+      setCandidate(null);
+      setProposal({...result,instruction:request.instruction,pageNumber:request.pageNumber});
       if (screenshot.image) screenshot.clear();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   }
 
   async function applyChanges(payload) {
+    if(writing.current)return;
+    writing.current=true;
+    const selectedOffer=proposal||candidate;
+    if(data?.basis && selectedOffer?.offer)payload={...payload,offer:selectedOffer.offer,generated:true,accepted:true,
+      instruction:selectedOffer.instruction,pageNumber:selectedOffer.pageNumber};
     setBusy(true); setError('');
     try {
       const signature=JSON.stringify([key,payload]);
@@ -153,9 +162,9 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
       if ((result.receipt && result.receipt.version!==fresh.version) || fresh.artifactId!==data.artifactId || fresh.version===data.version ||
           !expected.every(change=>fresh.fields.some(field=>same(field.path,change.path) && field.text===change.text)))
         throw Error('未读回本次修改的完整正文，请核对当前版本。');
-      setSaved(result.message); setProposal(null);
+      setSaved(result.message); setCandidate(null);setProposal(null);
       await onSaved?.();
-    } catch (e) { setError(e.message); } finally { setBusy(false); }
+    } catch (e) { setError(e.message); } finally { writing.current=false;setBusy(false); }
   }
   const workspace = (
       <section className={embedded ? "revision-dialog revision-inline" : "revision-dialog"} role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-label="问题审阅与单项修订">
@@ -191,9 +200,8 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           setBusy(true); setError('');
           try {
             const result = await call('revisionSuggestV2', { path: target.path, instruction:instruction+'\n已确认的理解：'+summary, previousDraft, screenshotText: await screenshotInput() });
-            if (embedded && ['design','ppt'].includes(stage)) {
-              await applyChanges({path:target.path,text:result.text});
-            } else { setDraft(result.text); setPreview(true); }
+            setCandidate({offer:result.offer,instruction:instruction+'\n已确认的理解：'+summary});
+            setDraft(result.text);setPreview(true);
             if (screenshot.image) screenshot.clear();
           } catch (e) { setError(e.message); } finally { setBusy(false); }
           });
@@ -218,12 +226,12 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
                 <p>{question}</p>
                 <strong><WorkflowRole role={stage} size={24}/> 审核答复</strong>
                 {coverage && <small>已读取 {coverage.fields} 项正文 · {coverage.segments} 段 · 备课稿{coverage.preparation} · {coverage.blueprint==='ready'?'已读取确认蓝图':'未取得有效蓝图'}</small>}
-                <div>{reply}</div>
+                <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{reply}</div>
               </section>)}
               {asking && <p role="status">{asking}<br/>正在核对已保存的正文和上游依据，正文保持不变…</p>}
             </div>}
             {teacherGroups.size > 0 && !wholeLesson && <button type="button" className="wb-btn"
-          disabled={busy || !data} onClick={() => draftLesson()}>先处理本节全部问题</button>}
+          disabled={busy || !data} onClick={() => !readOnly && draftLesson()}>先处理本节全部问题</button>}
             {busy && <p role="status">正在处理，请稍候。</p>}
 
             <button className="wb-btn sm" disabled={busy} onClick={refresh}>重新检查已保存正文</button>
@@ -256,7 +264,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
               {records.map((finding, i) => <p key={i}>{finding.where} · {finding.detail}</p>)}
             </details>}
           </fieldset></aside>
-          <main>{dialogue.output}
+          <main>{(proposal||preview)?<p role="status">请核对下方差异。采用前不会修改已保存的正文。</p>:dialogue.output}
             <ScreenshotObservation text={observed} />
             {proposal ? <div data-testid="revision-batch-diff">
             <h3>{proposal.changes.length ? `整节修订建议 · ${proposal.changes.length} 处` : '本轮没有可直接采用的修改'}</h3>
@@ -270,7 +278,7 @@ export default function RevisionReview({ api, notebookId, stage, lessonNumber, o
           </div> : field ? <>
             <h3>{location(field.path)}</h3>
             <p>可以接着改当前候选文字。需要新事实时，请先核对蓝图里的资料出处。</p>
-            <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setDraft(e.target.value); setPreview(false); }} /></label>
+            <label>候选文字（可手动修改）<textarea className="revision-editor" value={draft} disabled={busy} onChange={e => { setCandidate(null);setDraft(e.target.value); setPreview(false); }} /></label>
             <button className="wb-btn" disabled={busy || draft === field.text} onClick={() => setPreview(true)}>查看前后差异</button>
             {preview && <div data-testid="revision-diff"><h3>请核对本处修改</h3><div className="revision-diff"><section><b>修改前</b><pre>{field.text}</pre></section><section><b>修改后</b><pre>{draft}</pre></section></div></div>}
           </> : embedded ? children : <p>从左侧选择要修改的正文。问题提醒不会自动替你改稿。</p>}

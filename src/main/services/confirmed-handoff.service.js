@@ -7,7 +7,7 @@ const routes = {
   prep: ['course_context'], material: ['course_context'], blueprint: ['course_context'], schedule: ['course_context'],
   design: ['course_context','schedule_table'], ppt: ['course_context','schedule_table','design_doc'],
   lecture: ['course_context','schedule_table','design_doc','ppt_outline'],
-  quiz: ['course_context','schedule_table','lecture_final'], homework: ['course_context','schedule_table','lecture_final'],
+  quiz: ['course_context','schedule_table','ppt_outline','lecture_final'], homework: ['course_context','schedule_table','lecture_final'],
   video: ['course_context','schedule_table','ppt_outline','lecture_final'], report: ['course_context','schedule_table']
 };
 const names = {course_context:'备课稿',schedule_table:'课程蓝图',design_doc:'教学设计',ppt_outline:'课件',lecture_final:'讲稿'};
@@ -70,7 +70,7 @@ async function readHandoff(db, notebook, scope, request, history) {
     })) : [];
     records.push({...(constraints.length?{keep:constraints}:{}),...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
   }
-  const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,materialVersion,
+  const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,Number(scope.pageNumber)||null,materialVersion,
     records.map(r=>[r.type,r.id,r.version])])).digest('hex');
   return {key,records};
 }

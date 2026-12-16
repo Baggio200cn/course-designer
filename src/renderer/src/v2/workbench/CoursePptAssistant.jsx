@@ -67,7 +67,7 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
           const scope = { lessonNumber, artifactId: source.artifactId, version: source.version,
             ...(source.basis ? {basis:source.basis,operationId:globalThis.crypto?.randomUUID?.() || 'apply-'+Date.now()+'-'+Math.random().toString(36).slice(2)} : {}) };
           const result = await request('revisionSuggestV2', { ...scope, mode: 'findings', instruction: usedInstruction+'\n已确认的理解：'+understood });
-          update(lessonNumber, { ...result, scope, instruction: usedInstruction,
+          update(lessonNumber, { ...result, scope, instruction: usedInstruction, reviewedInstruction:usedInstruction+'\n已确认的理解：'+understood,
             state: result.changes.length ? 'ready' : result.pending.length ? 'pending' : 'clear',
             checked: [] });
         } catch (error) {
@@ -90,8 +90,15 @@ export default function CoursePptAssistant({ api, notebookId, items, onPreview, 
       for (const [id, result] of ready) {
         const changes = result.changes.filter((_, index) => result.checked.includes(index)).map(({ path, text }) => ({ path, text }));
         try {
-          const saved=await request('revisionApplyV2', { ...result.scope, changes });
+          const saved=await request('revisionApplyV2', { ...result.scope, changes,
+            ...(result.offer ? {offer:result.offer,instruction:result.reviewedInstruction,generated:true,accepted:true} : {}) });
           if (result.scope.basis && !saved?.receipt?.verified) throw Error('保存状态待核对，请刷新课件。');
+          if(result.scope.basis){
+            const current=await request('revisionReadV2',{lessonNumber:result.scope.lessonNumber});
+            if(current.version!==saved.receipt.version || current.artifactId!==result.scope.artifactId ||
+               !changes.every(c=>current.fields.some(f=>JSON.stringify(f.path)===JSON.stringify(c.path)&&f.text===c.text)))
+              throw Error('课件正文和本次回执不一致，请重新读取课件核对。');
+          }
           update(id, { ...result, state: 'saved', checked: [] });
           applied += 1;
         } catch (error) {

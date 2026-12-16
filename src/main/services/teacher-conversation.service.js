@@ -519,6 +519,7 @@ async function turn(db, payload, event, dependencies) {
   const { id, phase } = scope(payload);
   const message = clean(payload.message, 1800), key = clean(payload.key, 80);
   if (!message || !/^[A-Za-z0-9-]{8,80}$/.test(key)) fail('BAD_ARGS', '请发送一条明确的课堂要求。');
+  if(require('./review-agreement.service').explicitRead(message))fail('READ_ONLY','本轮只审核，未生成课程草稿。');
   const suppliedScreenshot = screenshot.clean(payload.screenshotText);
   const name = phase === 'prep' ? 'prep.discuss' : 'blueprint.draft';
   const execute = tool(phase, name);

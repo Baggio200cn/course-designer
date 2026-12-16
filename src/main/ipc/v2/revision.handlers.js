@@ -1,3 +1,4 @@
+const agreement=require('../../services/review-agreement.service');
 const graph = require('../../services/lesson-evidence-graph.service');
 const execution = require('../../services/teacher-execution.service');
 const svc = require('../../services/artifact-revision.service');
@@ -128,6 +129,7 @@ function register(ipcMain, getDeps) {
     const { artifact: a, notebook, artifacts } = await svc.read(db, p);
     execution.assertBasis({notebook,artifacts},p);
     const question = p.mode === 'question';
+    if(!question && agreement.explicitRead(p.instruction))throw Error('本轮只审核，请点「先问助手」。正文未改动。');
     const screenshotText = require('../../services/conversation-screenshot.service').clean(p.screenshotText);
     const batch = p.mode === 'findings' || p.mode === 'whole' || p.mode === 'screenshot';
     const editable = revisionFields(p.stage, a.content);
@@ -138,6 +140,7 @@ function register(ipcMain, getDeps) {
     const evidence = readRevisionEvidence(p.stage, p.lessonNumber, notebook, artifacts);
     async function assertInputsUnchanged() {
       const latest = await svc.read(db, p);
+      execution.assertBasis(latest,p);
       const now = readRevisionEvidence(p.stage, p.lessonNumber, latest.notebook, latest.artifacts);
       if (now.state !== evidence.state || now.version !== evidence.version) {
         throw new Error('课程蓝图在这轮处理期间已变化，请刷新后继续。');
@@ -160,7 +163,8 @@ function register(ipcMain, getDeps) {
     if (exact) {
       assertBodyText(exact.text);
       svc.replace(a, exact.path, exact.text);
-      return { changes: exact.before === exact.text ? [] : [exact], pending: [], version: p.version };
+      const changes=exact.before===exact.text?[]:[exact];
+      return { changes, offer:agreement.offer(p,changes),pending:[], version:p.version };
     }
     const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
     const purpose = p.stage === 'lecture' ? 'lecture_formal' : 'teaching_text';
@@ -229,7 +233,7 @@ function register(ipcMain, getDeps) {
         if (item.text !== text) changes.push({ ...item, before: item.text, text });
       }
       await assertInputsUnchanged();
-      return { changes, pending, version: p.version };
+      return { changes, pending, offer:agreement.offer(p,changes), version: p.version };
     }
     const fs = require('fs'); const path = require('path');
     const systemPrompt = require('../../agent/prompt-assembler').assemble([{ meta: { type: 'product_default', id: 'teacher-single-revision', priority: 50, source: 'prompts/teacher-single-revision.md', lifetime: 'task', scope: 'global' }, content: fs.readFileSync(path.join(__dirname, '../../../../prompts/teacher-single-revision.md'), 'utf8') }]);
@@ -248,15 +252,16 @@ function register(ipcMain, getDeps) {
     const identifiers = [...new Set(field.text.match(/\b[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+\b/g) || [])];
     if (identifiers.some(token => !parsed.text.includes(token))) throw new Error('候选稿遗漏了原文的代码或取数字段，已拦下；请手动修改或明确要求保留标识符后重试');
     await assertInputsUnchanged();
-    return { text: parsed.text, version: p.version };
+    return { text: parsed.text, offer:agreement.offer(p,[{path:p.path,text:parsed.text}]), version: p.version };
   }));
-  ipcMain.handle('v2:revisionApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => {
+  ipcMain.handle('v2:revisionApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => execution.serialize(db,p.notebookId,async()=>{
     if (!p.version) throw new Error('缺少正文版本，请刷新');
-    if (p.mode==='question' || p.readOnly) throw Error('只读审核不能写入正文');
+    if (p.mode==='question' || p.readOnly || agreement.explicitRead(p.instruction)) throw Error('只读审核不能写入正文');
     const changes = p.changes === undefined ? [{ path: p.path, text: p.text }] : p.changes;
     if (!Array.isArray(changes) || !changes.length || changes.length > 40 ||
         new Set(changes.map(change => JSON.stringify(change?.path))).size !== changes.length)
       throw new Error('修改清单无效或含重复位置');
+    agreement.checkOffer(p,changes);
     const op = execution.operation(p,changes);
     const state = await svc.read(db,{...p,version:undefined});
     const a=state.artifact;
@@ -290,6 +295,6 @@ function register(ipcMain, getDeps) {
     try { if (typeof syncWorkflowStageAvailability === 'function') await syncWorkflowStageAvailability(Number(p.notebookId)); }
     catch (_) { return { saved: true, receipt, message: '修改已保存，下游已标记需重看；流程状态刷新失败，请刷新课程后再确认。' }; }
     return { saved: true, receipt, message: '修改已保存，需重新确认；下游已标记需重看。' };
-  }));
+  })));
 }
 module.exports = { register };

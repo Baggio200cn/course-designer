@@ -164,10 +164,19 @@ async function chat(db, p, client, runtime = {}) {
     throw Error('未读回本轮修改的片头草稿，请重新读取后核对。');
   return publicState(persisted);
 }
-async function apply(db, p) {
+async function apply(db,p){
+  return require('./teacher-execution.service').serialize(db,p.notebookId,()=>adopt(db,p));
+}
+async function adopt(db, p) {
   const s = await read(db, p), proposal = s.session?.content?.proposal;
   if (p.accepted !== true || !proposal || proposal.id !== p.proposalId) throw new Error('请先核对差异，再明确采用当前候选');
-  if (proposal.appliedArtifactId || s.target?.metadata?.microPlannerProposalId === proposal.id) return { artifactId: proposal.appliedArtifactId || s.target.id, alreadyApplied: true };
+  if (proposal.appliedArtifactId || s.target?.metadata?.microPlannerProposalId === proposal.id) {
+    if (!s.target || (proposal.appliedArtifactId && s.target.id!==proposal.appliedArtifactId) ||
+        s.target.metadata?.microPlannerProposalId!==proposal.id || s.sourceVersion!==proposal.sourceVersion ||
+        (proposal.appliedVersion && version(s.target)!==proposal.appliedVersion))
+      throw Error('已采用的内容或来源发生变化，请重新核对当前版本。');
+    return {artifactId:s.target.id,alreadyApplied:true};
+  }
   if (s.sourceVersion !== proposal.sourceVersion || s.targetVersion !== proposal.targetVersion) throw new Error('课件、讲稿或微课方案已变化，候选已过期，请重新讨论');
   const adoptedPlan = validatePlan(p.plan || proposal.plan, s, proposal.plan.durationSec);
   const content = toVideo(adoptedPlan, s);
@@ -181,7 +190,7 @@ async function apply(db, p) {
   if (saved?.id!==artifactId || saved.metadata?.microPlannerProposalId!==proposal.id) throw Error('候选未能核实，请重新读取微课正文。');
   const receipt=require('./teacher-execution.service').verified(saved,JSON.parse(JSON.stringify(content)),s.targetVersion);
   // Re-read result is the receipt even if an old dialog remains open.
-  await db.updateArtifact(s.session.id, { content: { ...s.session.content, proposal: { ...proposal, plan: adoptedPlan, appliedArtifactId: artifactId }, previousPlan: s.target?.content || null } }, { expectedRevision: version(s.session) });
+  await db.updateArtifact(s.session.id, { content: { ...s.session.content, proposal: { ...proposal, plan: adoptedPlan, appliedArtifactId: artifactId, appliedVersion:receipt.version }, previousPlan: s.target?.content || null } }, { expectedRevision: version(s.session) });
   return { artifactId, receipt, message: '已保存为本节微课片头草稿，请回到课程审阅并确认。' };
 }
 module.exports = { read, publicState, chat, apply, validatePlan, toVideo };

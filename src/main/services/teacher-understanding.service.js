@@ -2,10 +2,12 @@
 const {prepPassages,formatShares}=require('./prep-focus.service');
 const {dialoguePolicy, stages}=require('./teacher-dialogue-policy');
 const {materialsForLesson}=require('./textbook-retrieval.service');
+const policy=require('./review-agreement.service');
 const DISCUSSION='teacher_assistant_discussion';
-async function discussion(db, notebookId, scope, request, recent) {
+async function discussion(db, notebookId, scope, request, recent, handoffKey) {
   const saved=await db.listArtifacts({notebookId,type:DISCUSSION});
   const rows=saved.filter(a=>a.status!=='deleted' && a.content.stage===scope.stage &&
+    (!a.content.handoff?.key || a.content.handoff.key===handoffKey) &&
     (a.content.lessonNumber||null)===(Number(scope.lessonNumber)||null) &&
     (a.content.pageNumber||null)===(Number(scope.pageNumber)||null))
     .map(a=>({at:a.createdAt,teacher:a.content.teacher,assistant:a.content.assistant}));
@@ -26,13 +28,14 @@ async function understand(db,p,provider=require('../api/provider-config')) {
   const handoff=await require('./confirmed-handoff.service').readHandoff(db,notebook,p,request,String(p.history||''));
   if(p.checkHandoff) {
     if(handoff.key!==p.checkHandoff) throw Error('已确认的上游资料发生变化，请重新核对本轮修改要求。');
+    await policy.verify(db,p,handoff.key);
     return {current:true};
   }
   const config=await provider.resolveProviderConfig({db,payload:{notebookId},purpose:'course_context'});
   const client=provider.createAiClientByConfig(config);
   if(!client) throw Error('请先配置课程文本模型。');
   const history=String(p.history||'').slice(-7000);
-  const prior=await discussion(db,notebookId,p,request,history);
+  const prior=await discussion(db,notebookId,p,request,history,handoff.key);
   const topic=[...prior.recent.map(t=>t.teacher),history].join(' ').slice(-2400);
   const materials=materialsForLesson(notebook.courseMaterials||[],p.lessonNumber);
   const findPassages=query=>prepPassages(materials,query,topic,p.stage==='prep').slice(0,p.stage==='prep'?40:8);
@@ -67,15 +70,22 @@ async function understand(db,p,provider=require('../api/provider-config')) {
   if (data.kind==='approve' && !String(p.pending||'').trim()) {
     data={kind:'clarify',reply:'当前没有待执行的修改，本轮未写入。'+(p.stage==='prep'?'若右侧显示缺项，可按原要求补生成。':'')+'如需新修改，请说明要调整的部分。'};
   }
+  if(policy.explicitRead(request)&&['approve','edit'].includes(data.kind))
+    data={kind:'clarify',reply:'本轮只审核，未起草或保存修改。请按已保存的正文逐项核对。'};
+  if(data.kind==='approve'&&!policy.shortApproval(request))
+    data={kind:'clarify',reply:'本轮有补充条件，上一方案尚未执行。请先核对修改范围。'};
   const shares=p.stage==='prep' && data.kind==='answer' && Array.isArray(data.practiceShares) && data.practiceShares.length
     ? formatShares(data.practiceShares,passages) : '';
   const reply=(shares||data.reply.trim()).slice(0,6000);
+  const agreement=data.kind==='edit'?policy.makeAgreement(p,request,reply,handoff.key):undefined;
+  const latestBook=await db.getNotebookById(notebookId);
+  const current=latestBook&&await require('./confirmed-handoff.service').readHandoff(db,latestBook,p,request,history);
+  if(current?.key!==handoff.key)throw Error('处理期间上游资料发生变化，请核对最新依据。');
   await db.createArtifact({notebookId,stage:p.stage,type:DISCUSSION,title:'助手对话记录',status:'draft',
     content:{stage:p.stage,lessonNumber:Number(p.lessonNumber)||null,pageNumber:Number(p.pageNumber)||null,
       teacher:request,assistant:reply,kind:data.kind,
-      handoff:{key:handoff.key,sources:handoff.records.map(({id,version,keep})=>({id,version,keep})),
-        next_steps:data.kind==='edit'?'等待教师同意本轮方案':data.kind==='clarify'?'等待教师补充':'只读讨论结束'}}});
-  return {kind:data.kind,handoffKey:handoff.key,contextReceipt:{
+      handoff:policy.describe(p.stage,handoff.key,handoff.records,{request,reply,kind:data.kind,limit:outputLimit,agreement})}});
+  return {kind:data.kind,agreement,handoffKey:handoff.key,contextReceipt:{
     sources:handoff.records.map(({id,version,label})=>({id,version,label})),
     inputTokens:usage.every(m=>m.tokensIn>0)?usage.reduce((sum,m)=>sum+m.tokensIn,0):null,outputTokens:usage.every(m=>m.tokensOut>0)?usage.reduce((sum,m)=>sum+m.tokensOut,0):null,
     excerptCount:passages.length,passageLocations:passages.map(({name,locator,usage})=>({name,locator,usage})),outputLimit},reply};
