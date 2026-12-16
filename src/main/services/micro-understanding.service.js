@@ -90,6 +90,8 @@ async function converse(args, approvalId, reviewNarration) {
         targets=scopeFor(plan,repaired.targets);
       }
     }
+    if(plan&&!openingOptions&&targets.length)
+      require('./video-edit-scope.service').validate(message,plan,targets);
     const summary=intent.reply.trim();
     const understanding={id:crypto.randomUUID(),handoffKey:args.handoff?.key,summary,targets,openingOptions,request:message,reviewed:reviewed?.revisions,wholePackage:!plan && intent.wholePackage===true,planKey:key,sourceVersion:state.sourceVersion,targetVersion:state.targetVersion,durationSec};
     return replyOnly(summary+(targets.length?'\n本次修改范围：'+scopeLabel(targets)+'。':'')+'\n请确认我的理解，也可以继续补充。',understanding);
@@ -102,6 +104,7 @@ async function converse(args, approvalId, reviewNarration) {
     return generate({...args,message:instruction,mode:pending.wholePackage?'plan':'agent'});
   }
   const targets=scopeFor(plan,pending.targets);
+  require('./video-edit-scope.service').validate(pending.request,plan,targets);
 
   let edits;
   if (pending.reviewed) edits=pending.reviewed.map(r=>({id:r.shotId,field:'narration',value:r.text}));

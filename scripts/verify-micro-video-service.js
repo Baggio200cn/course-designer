@@ -43,8 +43,8 @@ function test(name, fn) {
     }
   });
 
-  await test('MIN/MAX_DURATION = 60-90 秒', () => {
-    if (MIN_DURATION !== 60 || MAX_DURATION !== 90) {
+  await test('MIN/MAX_DURATION = 90-150 秒', () => {
+    if (MIN_DURATION !== 90 || MAX_DURATION !== 150) {
       throw new Error(`MIN=${MIN_DURATION}, MAX=${MAX_DURATION}`);
     }
   });
@@ -164,36 +164,19 @@ function test(name, fn) {
   // ── 契约组 5：duration 校验 ────────────────────────────────────
   console.log('\n▸ 契约组 5：时长校验');
 
-  await test('duration 总和 60-90 → durationInRange=true', () => {
-    const r = normalizeMicroVideo({
-      storyboard: [
-        { shotNumber: 1, duration: 30 },
-        { shotNumber: 2, duration: 30 },
-        { shotNumber: 3, duration: 15 },
-      ],
-      jimengPrompts: [{ shotNumber: 1 }, { shotNumber: 2 }, { shotNumber: 3 }],
+  for(const seconds of [75,89,90,120,150,151]){
+    await test('旧版分镜总时长 '+seconds+' 秒',()=>{
+      const storyboard=Array.from({length:Math.ceil(seconds/15)},(_,i)=>({shotNumber:i+1,duration:Math.min(15,seconds-i*15)}));
+      const r=normalizeMicroVideo({storyboard,jimengPrompts:storyboard});
+      const expected=seconds>=90&&seconds<=150;
+      if(r._stats.durationInRange!==expected||r._stats.totalDurationFromShots!==seconds)
+        throw new Error('总时长判定不符 '+JSON.stringify(r._stats));
     });
-    if (r._stats.durationInRange !== true) throw new Error('应在范围');
-    if (r._stats.totalDurationFromShots !== 75) throw new Error(`总时长错：${r._stats.totalDurationFromShots}`);
-  });
-
-  await test('duration 总和 < 60 → durationInRange=false', () => {
-    const r = normalizeMicroVideo({
-      storyboard: [{ shotNumber: 1, duration: 30 }],
-      jimengPrompts: [{ shotNumber: 1 }],
-    });
-    if (r._stats.durationInRange !== false) throw new Error('应超出范围');
-  });
-
-  await test('duration 总和 > 90 → durationInRange=false', () => {
-    const r = normalizeMicroVideo({
-      storyboard: [
-        { shotNumber: 1, duration: 60 },
-        { shotNumber: 2, duration: 60 },
-      ],
-      jimengPrompts: [{ shotNumber: 1 }, { shotNumber: 2 }],
-    });
-    if (r._stats.durationInRange !== false) throw new Error('应超出范围');
+  }
+  await test('单镜上限不被总时长补偿绕过',()=>{
+    const storyboard=[30,30,15].map((duration,i)=>({shotNumber:i+1,duration}));
+    const r=normalizeMicroVideo({storyboard,jimengPrompts:storyboard});
+    if(r._stats.durationInRange||r.storyboard.some(s=>s.duration>15))throw Error('应拦截违规长镜');
   });
 
   // ── 契约组 6：narrationScript 兜底 ─────────────────────────────
@@ -236,28 +219,18 @@ function test(name, fn) {
     const mockJson = JSON.stringify({
       courseTitle: '服装产品传播',
       videoTopic: '服装海报排版四原则速览',
-      duration: 75,
+      duration: 90,
       targetAudience: '中职二年级服装设计学生',
       narrationScript: {
-        intro: { text: '看到这张海报你想点开吗？', duration: 12, tone: '提问式' },
-        body: [
-          { section: '对齐原则', narration: '...', duration: 20 },
-          { section: '对比原则', narration: '...', duration: 20 },
-        ],
-        outro: { text: '动手做一张吧。', duration: 10, callToAction: '打开 PS 跟着做' },
+        intro:{text:'你会先看哪里？',duration:15,tone:'提问式'},
+        body:['对齐','对比','亲密性','重复'].map(section=>({section,narration:'请观察这张海报中的'+section+'原则。',duration:15})),
+        outro:{text:'自己动手试一试。',duration:15,callToAction:'打开设计工具'},
       },
-      storyboard: [
-        { shotNumber: 1, duration: 12, type: 'intro', visualDescription: '教师拿粗糙海报', cameraAngle: '中景', props: ['海报'], lighting: '柔光', linkedNarration: 'intro' },
-        { shotNumber: 2, duration: 20, type: 'content', visualDescription: '屏幕展示对齐对比图', cameraAngle: '特写', props: [], lighting: '柔光', linkedNarration: 'body[0]' },
-        { shotNumber: 3, duration: 20, type: 'content', visualDescription: '屏幕展示对比对比图', cameraAngle: '特写', props: [], lighting: '柔光', linkedNarration: 'body[1]' },
-        { shotNumber: 4, duration: 13, type: 'outro', visualDescription: '教师对镜头号召', cameraAngle: '中景', props: [], lighting: '柔光', linkedNarration: 'outro' },
-      ],
-      jimengPrompts: [
-        { shotNumber: 1, prompt: '教师持设计粗糙海报，中景，柔光，竖屏 9:16，写实教学风', duration: 12, aspectRatio: '9:16', style: '写实教学风', negativePrompt: '' },
-        { shotNumber: 2, prompt: '屏幕展示对齐对比图，特写，9:16，写实教学风', duration: 20, aspectRatio: '9:16', style: '写实教学风', negativePrompt: '' },
-        { shotNumber: 3, prompt: '屏幕展示对比对比图，特写，9:16，写实教学风', duration: 20, aspectRatio: '9:16', style: '写实教学风', negativePrompt: '' },
-        { shotNumber: 4, prompt: '教师对镜头号召，中景，柔光，9:16，写实教学风', duration: 13, aspectRatio: '9:16', style: '写实教学风', negativePrompt: '' },
-      ],
+      storyboard:['海报导入','对齐','对比','亲密性','重复','教师总结'].map((visualDescription,i)=>({
+        shotNumber:i+1,duration:15,visualDescription,type:i===0?'intro':i===5?'outro':'content',
+        linkedNarration:i===0?'intro':i===5?'outro':'body['+(i-1)+']'
+      })),
+      jimengPrompts:Array.from({length:6},(_,i)=>({shotNumber:i+1,prompt:'海报排版要点 '+(i+1),duration:15,aspectRatio:'9:16',style:'写实教学风'})),
       shootingGuide: {
         equipmentRecommendation: ['iPhone', '三脚架', '领夹麦'],
         location: '实训室白墙背景',
@@ -283,7 +256,7 @@ function test(name, fn) {
       throw new Error('storyboard / prompts 数量不一致');
     }
     if (r.data.microVideo._stats.durationInRange !== true) {
-      throw new Error('总时长应在 60-90 秒范围内');
+      throw new Error('总时长应在 90-150 秒范围内');
     }
   });
 
@@ -297,7 +270,7 @@ function test(name, fn) {
     console.log('   集成测试需 npm run dev → 端到端走完 schedule/design/lecture/ppt 后');
     console.log('   进入 video 阶段，点"生成微课视频方案"，检查：');
     console.log('     1. 5-6 个镜头是否都有提示词');
-    console.log('     2. 总时长是否 60-90 秒');
+    console.log('     2. 总时长是否 90-150 秒');
     console.log('     3. 提示词复制到即梦能否生成可用视频');
     process.exit(0);
   } else {

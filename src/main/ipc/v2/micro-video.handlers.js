@@ -173,6 +173,7 @@ function register(ipcMain, getDeps) {
       }, { videoTopic: currentPlan.videoTopic });
       // 节次标签随原方案继承（按节铁律：patch 不丢节次）
       if (currentPlan.lessonNumber) patched.lessonNumber = currentPlan.lessonNumber;
+      require('../../services/video-edit-scope.service').legacy(instruction,currentPlan,patched);
       if(require('node:util').isDeepStrictEqual(patched,currentPlan))throw Error('没有检测到视频改动，原稿已保留。');
 
       return {
