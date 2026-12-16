@@ -16,14 +16,17 @@ const ipc=new Map();
 require('../src/main/ipc/v2/revision.handlers').register({handle:(k,v)=>ipc.set(k,v)},()=>({db}));
 const checks=[],unexpected=[],calls=[];
 let browser,page;
+const isBoard=process.argv.includes('--status');
 const prefix='逐份记录土样编号和酸碱度读数，';
-const rubric=prefix+'读数误差不超过0.2';
-const action='学生独立测量土壤酸碱度，提交土壤酸碱度实测数据和实验记录。';
+const rubric=isBoard?'木板长度误差不超过3毫米，木板宽度误差不超过1毫米':prefix+'读数误差不超过0.2';
+const subject=isBoard?'木板尺寸':'土壤酸碱度';
+const evidence='提交'+subject+'实测数据和实验记录';
+const action='学生独立测量'+subject+'，'+evidence+'。';
 const alt='学生用酸度计测定各份土样的pH值，上交带样本编号的实验记录。';
-const point={id:'p',title:'土壤酸碱度',objective:'学生独立测量土壤酸碱度',sourceKind:'teacher-design',
+const point={id:'p',title:subject,objective:'学生独立测量'+subject,sourceKind:'teacher-design',
   sourceNote:'课堂合成任务',difficulty:2,estimateMinutes:30,disposition:'required',prerequisiteIds:[]};
 const lesson={session:1,minutes:45,activities:[{kind:'explain',minutes:15,pointIds:['p']},
-  {kind:'practice',minutes:25,pointIds:['p'],evidence:'提交土壤酸碱度实测数据和实验记录',rubric},
+  {kind:'practice',minutes:25,pointIds:['p'],evidence,rubric},
   {kind:'review',minutes:5,pointIds:['p'],evidence:'展示实验记录',rubric}]};
 const plan={sourceFingerprint:fingerprint([]),totalMinutes:45,boundaries:'学生独立操作。',points:[point],lessons:[lesson]};
 const schedule={header:{minutesPerHour:45},teachingPlan:plan,schedule:[{session:1,content:point.title,hours:1,durationMinutes:45}]};
@@ -83,7 +86,23 @@ async function test(){
     assert.deepEqual((await db.getArtifactById(hw.id)).content.assignments,tasks);
     checks.push({id,label,state,criteria:record.withCriteria.length});
   }
-  if(process.argv.includes('--compound')){
+  if(isBoard){
+    const wide='木板宽度误差',long='木板长度误差';
+    const withdrawn='本次木板宽度误差不纳入评分。';
+    const amend=note=>task(action,{rubric:rubric+'。'+note});
+    await view('board-before',[task(action)],[1],'linked',[good]);
+    await view('excluded',[amend(withdrawn)],[],'linked',[pending,wide,'不计分']);
+    await view('reference',[amend(wide+'只作参考。')],[],'linked',[pending,wide,'仅供参考']);
+    await view('outside',[amend('本次只评木板长度误差。')],[],'linked',[pending,wide,'不在本次']);
+    await view('defer',[amend(wide+'暂缓计分。')],[],'linked',[pending,wide,'暂缓']);
+    await view('resume-neighbor',[amend(withdrawn+long+'恢复计分。')],[],'linked',[pending,wide]);
+    await view('conditional-resume',[amend(withdrawn+'若教师同意，则恢复木板宽度误差评分。')],[],'linked',[pending,wide,'暂缓']);
+    await view('only-one',[amend('上述两项不计分。木板宽度误差恢复评分。')],[],'linked',[pending,long]);
+    await view('resumed',[amend(withdrawn+wide+'恢复计分。')],[1],'linked',[good]);
+    await view('outside-score',[amend('木板厚度误差不参与评分。')],[1],'linked',[good]);
+    await view('separate',[amend(wide+'不参与评分。'),task(action)],[2],'linked',[pending,wide,'第1项']);
+    await view('board-after',[task(action)],[1],'linked',[good]);
+  }else if(process.argv.includes('--compound')){
     const member=t=>task(alt,{rubric:t});
     const basis='读数误差≤0.20';
     await view('compound-before',[task(action)],[1],'linked',[good]);
