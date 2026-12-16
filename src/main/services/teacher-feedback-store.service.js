@@ -218,4 +218,15 @@ async function listRuleEvidence(db, notebookId) {
   return rows.map(evidenceFromRow).filter(Boolean);
 }
 
-module.exports = { KINDS, JSONL_FILES, pgOn, mayHaveFeedback, markNotebook, jsonlDir, jsonlPath, currentTenant, ensureTable, record, list, readJsonl, recordFromRow, rowFromRecord, ruleEvidence, listRuleEvidence };
+// Offline projection only, retaining no free text or identifiers. Legacy unscoped files are excluded.
+async function correctionCounts(db, notebookId) {
+  if (!pgOn() || !db?.tenant || !await db.getNotebookById(Number(notebookId))) return [];
+  const counts=new Map();
+  for(const kind of ['reject','steer','sample_edit']) {
+    const rows=await list(kind,{notebookId:Number(notebookId),tenant:db.tenant});
+    for(const row of rows) if (['prep','blueprint','schedule','design','ppt','lecture','quiz','homework','video','report'].includes(row.stage))
+      counts.set(row.stage,(counts.get(row.stage)||0)+1);
+  }
+  return [...counts].map(([stage,occurrences])=>({stage,kind:'teacher_correction',scope:'lesson',occurrences}));
+}
+module.exports = { correctionCounts, KINDS, JSONL_FILES, pgOn, mayHaveFeedback, markNotebook, jsonlDir, jsonlPath, currentTenant, ensureTable, record, list, readJsonl, recordFromRow, rowFromRecord, ruleEvidence, listRuleEvidence };

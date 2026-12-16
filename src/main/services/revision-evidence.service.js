@@ -26,6 +26,7 @@ function readRevisionEvidence(stage, lessonNumber, notebook, artifacts, audit = 
       ...(audit ? {activities:lesson.activities, goal:lesson.gradeGoal || lesson.goal} : {}),
       points: (audit ? lesson.points : lesson.points.slice(0, 20)).map(point => ({
         title: point.title, objective: point.objective,
+        ...(audit && point.additionalSources ? {additionalSources:point.additionalSources.map(s=>({locator:s.locator,name:s.name,excerpt:s.scopeOnly?undefined:s.excerpt}))} : {}),
         ...(point.source ? {
           locator: point.source.locator, materialId: point.source.materialId,
           ...(point.source.scopeOnly ? { scope: '仅供确定选题和学段，教学事实待补依据' } :

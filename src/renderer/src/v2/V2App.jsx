@@ -3618,6 +3618,7 @@ export default function V2App() {
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
     setMicroVideoState((prev) => ({ ...prev, confirmed: true }));
     await loadNotebookContext(selectedNotebookId);
+    if (res.data?.warning) { setAssistantStatus(res.data.warning); return; }
     // v4.3.3 Bug2 修复（老师反馈）：不再无条件说"已解锁"——实施报告需前 7 阶段全部确认。
     //   loadNotebookContext 刷新后按真实 unlockedStages 给提示，避免误导。
     const wf = await api.getWorkflowState(selectedNotebookId).catch(() => null);

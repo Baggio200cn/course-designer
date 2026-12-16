@@ -83,7 +83,9 @@ async function run(db, name) {
   const confirmationHandlers=new Map();
   require('../src/main/ipc/v2/micro-video.handlers').register({handle:(ch,fn)=>confirmationHandlers.set(ch,fn)},()=>({db}));
   const confirm=()=>confirmationHandlers.get('v2:confirmMicroVideo')({}, {...p,artifactId:applied.artifactId});
-  assert.equal((await confirm()).success,true,'new 60-second package can be explicitly confirmed');
+  const confirmation=await confirm();
+  assert.equal(confirmation.success,true,'new 60-second package can be explicitly confirmed');
+  assert.equal(confirmation.data.archived,true,'video must be archived before test database closes');
   assert.equal((await db.getArtifactById(applied.artifactId)).confirmed,true);
   assert.equal(svc.publicState(await svc.read(db,p)).target.confirmed,true);
   // Real database batch path: one confirmed sample, source-pinned candidates, no paid duplicate retry.

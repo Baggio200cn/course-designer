@@ -318,14 +318,17 @@ function register(ipcMain, getDeps) {
 
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
       //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
+      let archived=false;
       try {
         const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        archiveConfirmedArtifact({ db, notebookId, stage: 'video', artifactId: artifactId })
-          .catch((e) => console.warn('[auto-archive] video 异步失败：' + e.message));
-      } catch (e) { console.warn('[auto-archive] video 触发失败：' + e.message); }
+        const result=await archiveConfirmedArtifact({ db, notebookId, stage:'video', artifactId });
+        archived=result?.ok===true;
+        if(!archived)console.warn('[course-check] archive_failure video');
+      } catch(e) { console.warn('[auto-archive] video 归档未完成：'+e.message); }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'video', artifactId, channel: 'v2:confirmMicroVideo' });
-      return { success: true, data: { notebookId, artifactId, confirmed: true } };
+      return { success: true, data: { notebookId, artifactId, confirmed: true, archived,
+        ...(!archived ? { warning:'已确认微课，归档未完成，请稍后重新导出。' } : {}) } };
     } catch (error) {
       console.error('[v2:confirmMicroVideo] 异常：', error);
       return { success: false, error: error.message };

@@ -24,7 +24,7 @@ async function read(db, p) {
   const notebook = await db.getNotebookById(Number(p.notebookId));
   if (!notebook) throw new Error('课程不存在或无权访问');
   const artifacts = (await db.getArtifactsByNotebook(Number(p.notebookId))).filter(a => a.status !== 'deleted');
-  const matches = artifacts.filter(a => a.type === TYPES[p.stage] && (['schedule', 'report'].includes(p.stage) || Number(a.metadata?.lessonNumber || a.content?.lessonMeta?.lessonNumber) === Number(p.lessonNumber)))
+  const matches = artifacts.filter(a => a.type === TYPES[p.stage] && (['schedule', 'report'].includes(p.stage) || Number(require('../v2/artifact-lesson').getArtifactLessonNumber(a)) === Number(p.lessonNumber)))
     .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
   const artifact = matches[0];
   if (!artifact) throw new Error('本环节尚无可审阅的正文');

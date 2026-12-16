@@ -14,6 +14,7 @@ async function addTeacherLayoutSlides(pptx,page,theme,style,log){
     if(!meta.width || !meta.height)throw Error('本页配图无法读取');
     images.push({frame:f,fit:sp.containImage(meta,f)});
   }
+  const hashes=images.filter(({frame})=>!frame.rows).map(({frame})=>require('./ppt-media-readback').expected({path:frame.src}));
   plan.chunks.forEach((chunk,index)=>{
     const slide=pptx.addSlide();
     slide.background={color:style.bg};
@@ -35,7 +36,7 @@ async function addTeacherLayoutSlides(pptx,page,theme,style,log){
       else slide.addImage({path:f.src,...fit,objectName:'yk-'+f.role+'-image'});
       if(f.caption)slide.addText(f.caption,{...base,x:f.x,y:f.y+f.h,w:f.w,h:f.captionH,fontSize:12,align:'center'});
     }
-    log.push({slideNo:log.length+1,srcIndex:page._srcIndex,title:page.title,route:'teacher-layout',themeFingerprint:theme.fingerprint});
+    log.push({images:hashes,slideNo:log.length+1,srcIndex:page._srcIndex,title:page.title,route:'teacher-layout',themeFingerprint:theme.fingerprint});
   });
 }
 module.exports={addTeacherLayoutSlides};

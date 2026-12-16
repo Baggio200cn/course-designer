@@ -72,7 +72,9 @@ async function understand(db,p,provider=require('../api/provider-config')) {
   const reply=(shares||data.reply.trim()).slice(0,6000);
   await db.createArtifact({notebookId,stage:p.stage,type:DISCUSSION,title:'助手对话记录',status:'draft',
     content:{stage:p.stage,lessonNumber:Number(p.lessonNumber)||null,pageNumber:Number(p.pageNumber)||null,
-      teacher:request,assistant:reply,kind:data.kind}});
+      teacher:request,assistant:reply,kind:data.kind,
+      handoff:{key:handoff.key,sources:handoff.records.map(({id,version,keep})=>({id,version,keep})),
+        next_steps:data.kind==='edit'?'等待教师同意本轮方案':data.kind==='clarify'?'等待教师补充':'只读讨论结束'}}});
   return {kind:data.kind,handoffKey:handoff.key,contextReceipt:{
     sources:handoff.records.map(({id,version,label})=>({id,version,label})),
     inputTokens:usage.every(m=>m.tokensIn>0)?usage.reduce((sum,m)=>sum+m.tokensIn,0):null,outputTokens:usage.every(m=>m.tokensOut>0)?usage.reduce((sum,m)=>sum+m.tokensOut,0):null,
