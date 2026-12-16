@@ -123,9 +123,52 @@ function constraints(texts){
   }
   return {values,invalid,numeric,qualitative};
 }
+// Qualitative requirements are a conjunction. Sharing a noun cannot turn a
+// definition or an opposite property into evidence of the desired quality.
+const dimensions=[
+ [/均匀|均衡|匀称|均一/,/参差|疏密不一/],
+ [/平整|平顺|平滑|平坦/,/起伏|凹凸|褶皱/],
+ [/牢固|稳固|紧固|扎实/,/松动|松散|脱落/],
+ [/稳定|平稳|恒定/,/波动|漂移|抖动/],
+ [/准确|正确|精确|无误/,/错误|差错|有误/],
+ [/完整|齐全|完备/,/缺失|残缺|漏项/],
+ [/清楚|清晰|可辨/,/模糊|含混/]
+];
+const waived=/无需|无须|不要求|不用|不必|免于|可省略|随意|(?:允许|可以|可)(?:不|少|漏)|(?:也|仍)(?:可|算|能|视为)?(?:合格|通过)/;
+const negated=/(?:不|未|没|非|无|欠|缺乏|并非|不够|不足以)(?:再|够|很|太|完全|足够|保持|做到)?$/u;
+function descriptors(text){
+ const found=new Map();
+ for(const [index,pair] of dimensions.entries()){
+   for(const [part,pattern] of pair.entries()){
+     for(const m of text.matchAll(new RegExp(pattern.source,'gu'))){
+       const positive=(part===0)!==negated.test(text.slice(0,m.index));
+       const polarity=positive?1:-1;
+       if(found.has(index)&&found.get(index)!==polarity)found.set(index,0);
+       else found.set(index,polarity);
+     }
+   }
+ }
+ return found;
+}
+function textMatches(requirements,actual,related){
+  return requirements.every(expected=>{
+    const matches=actual.filter(t=>expected===t||related(expected,t));
+    if(!matches.length)return false;
+    const attributes=descriptors(expected);
+    let supported=false;
+    for(const item of matches){
+      if(waived.test(item)&&!waived.test(expected))return false;
+      if(expected===item){supported=true;continue;}
+      const supplied=descriptors(item);
+      if([...attributes].some(([k,v])=>!v||supplied.has(k)&&supplied.get(k)!==v))return false;
+      if([...attributes].every(([k,v])=>supplied.get(k)===v))supported=true;
+    }
+    return supported;
+  });
+}
 function compareCriteria(plan,actual,related){
   const a=constraints(plan),b=constraints(actual);
-  if(!a.numeric&&!b.numeric)return null;
+  if(!a.numeric&&!b.numeric&&!a.qualitative.length)return null;
   const unknown=reason=>({standard:false,reason,kind:'unverified'});
   if(a.invalid||b.invalid)return unknown('评分条件的数值、单位或适用范围尚不能完整核对。');
   for(const [metric,r] of a.values){
@@ -136,8 +179,8 @@ function compareCriteria(plan,actual,related){
   }
   for(const [metric,r] of b.values)if(!a.values.has(metric))
     return unknown('当前评价有「'+metric+r.display+'」，蓝图未找到同一指标的要求。');
-  if(!a.values.size||a.qualitative.some(q=>!b.qualitative.some(t=>q===t||related(q,t))))
-    return unknown('数值以外的评分要求尚未全部对应。');
+  if(!textMatches(a.qualitative,b.qualitative,related))
+    return unknown('文字评分要求未逐项对应，需核对评价对象、条件和表述方向。');
   return {standard:true,kind:'matched'};
 }
 module.exports={compareCriteria};

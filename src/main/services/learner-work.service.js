@@ -79,14 +79,19 @@ function activeCriteria(value){
   return content(value).flatMap(t=>t.split(/[。；;！？\n]/)).map(t=>t.trim())
     .filter(t=>t&&concrete(t)&&validity(t)==='active'&&!/无须|不作为|不评|不考核|不再要求|不用考查|不作要求|不计分|取消|未采用/.test(t));
 }
-function supports(rubric,objective,work){
+function supports(rubric,work,objective){
   const planned=activeCriteria(work.flatMap(a=>[a.rubric,a.criteria,a.experiment?.acceptance,a.lab?.acceptance]));
-  const related=(s,t)=>intersects(s,t)||intersects(t,s);
-  const quantitative=compareCriteria(planned,rubric,related);
-  if(quantitative)return quantitative;
-  return {standard:rubric.some(t=>!submit.test(t)&&(planned.length
-    ?planned.some(s=>related(s,t))
-    :intersects(objective,t)&&/误差|符合|达标|不少于|不超过|准确|正确|稳定|均匀|完整/.test(t)))};
+  function related(s,t){
+    if(intersects(s,t)||intersects(t,s))return true;
+    // An omitted subject can refer to the already verified work only if
+    // the same operation is named, the whole predicate matches and the
+    // reference explicitly names the object. Never ignore a different noun.
+    return !terms(t).length&&normalize(s).endsWith(normalize(t))&&
+      terms(s).some(noun=>normalize(objective).includes(noun))&&
+      operations(t).some(op=>operations(s).includes(op)&&operations(objective).includes(op));
+  }
+  const checks=compareCriteria(planned,rubric.filter(t=>!submit.test(t)),related);
+  return checks||{standard:false,reason:'蓝图没有可逐项比对的评价要求。'};
 }
 function outcomeMatches(item,source,intended){
   // Bind the nouns in a named output separately. A preceding sentence or
@@ -114,6 +119,6 @@ function fit({objective,title},work,task){
   const required=measured?'data':formats.product.test(intended)?'product':undefined;
   if(!formatsMatch||required&&!result.some(s=>formats[required].test(s)))
     return {state:'unverified',reason:'作业要求提交的内容与蓝图中的作品或过程证据尚未对应。'};
-  return {state:'linked',...supports(task.rubric,source,work)};
+  return {state:'linked',...supports(task.rubric,work,source)};
 }
 module.exports={profile,fit};
