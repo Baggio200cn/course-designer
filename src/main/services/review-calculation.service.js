@@ -12,15 +12,25 @@ const form=x=>Number.isInteger(x)?String(x):String(Number(x.toFixed(6)));
 const units={
   元:['currency',100],角:['currency',10],分:['currency',1],
   千米:['length',1000],米:['length',1],厘米:['length',0.01],毫米:['length',0.001],
-  千克:['mass',1000],克:['mass',1],平方米:['area',1],平方厘米:['area',0.0001],
+  千克:['mass',1000],克:['mass',1],平方米:['area',1],平方厘米:['area',0.0001],平方毫米:['area',0.000001],平方千米:['area',1000000],
   秒:['time',1],分钟:['time',60],小时:['time',3600],
   件:['piece',1],次:['attempt',1],人:['person',1],个:['item',1],组:['group',1]
 };
+// Bound the accepted decimal grammar; unsupported notation is not a wrong
+// answer. The fixed conversion table is also the parser's unit vocabulary.
+const scalar=String.raw`\d+(?:\.\d+)?`;
+const suffix=Object.keys(units).sort((a,b)=>b.length-a.length).join('|');
+const operand='('+scalar+')('+suffix+')?';
+const expression=new RegExp('(?<![\\d.负+×÷\\-])'+operand+'([÷×])'+operand+
+  '(?![\\d÷×+\\-]|[.,]\\d)(?:=('+scalar+')([^\\s,，。;；、!?！？:：|()（）【】「」“”"《》\\r\\n]*))?','gu');
+const writtenExpression=new RegExp(operand+'\\s*[÷×=＝]','u');
+const precise=x=>/^\d{1,15}(?:\.\d{1,8})?$/.test(x)&&Number.isSafeInteger(Number(x.replace('.','')));
+const different=(x,y)=>Math.abs(x-y)>Math.max(Math.abs(x),Math.abs(y))*Number.EPSILON*8;
 function compareUnits(unit,raw,n,given) {
   if(given===undefined)return {};
   const val=Number(given);
   if(n===null||!Number.isFinite(val))return {mismatch:true};
-  if(!raw||raw===unit)return {mismatch:Math.abs(val-n)>1e-6};
+  if(!raw||raw===unit)return {mismatch:different(val,n)};
   const [num,den]=unit.split('/');
   const [claimed,per,...suffix]=raw.split('/');
   if(!num||!Object.hasOwn(units,claimed)||!Object.hasOwn(units,num)||
@@ -30,28 +40,35 @@ function compareUnits(unit,raw,n,given) {
   const [dim,base]=units[num],[d,scale]=units[claimed];
   if(dim!==d||(per!==undefined&&per!==den))return {mismatch:true,unitConflict:true};
   const converted=n*base/scale;
-  const mismatch=Math.abs(val-converted)>1e-6;
+  const mismatch=different(val,converted);
   return {mismatch,unitConflict:mismatch&&base!==scale,
     conversion:base===scale?undefined:form(converted)+claimed+(den?'/'+den:'')};
 }
 function arithmetic(t) {
   const found=[];
-  // No partial exponent, signed, decimal or chained operands. Retain the whole
-  // right side up to a punctuation boundary, including unknown symbols.
-  const pattern=/(?<![\d.负+×÷\-])(\d+)(千米|厘米|毫米|米|千克|克|分钟|小时|秒|元|分|角|件|个)?([÷×])(\d+)(次|件|人|组|个|米|厘米|分钟|秒)?(?![\d÷×+\-]|[.,]\d)(?:=(\d+(?:\.\d+)?)([^\s,，。;；、!?！？:：|()（）【】「」“”"'《》\r\n]*))?/gu;
+  // Never evaluate a suffix of a compound expression as a complete equation.
+  const pattern=expression;
   for(const m of t.matchAll(pattern)){
     const [,a,u='',op,b,v='',given,unitGiven]=m;
     const tail=t.slice(m.index+m[0].length);
-    if(!numeric(a)||!numeric(b)||/^(?:[×÷+\-=]|[.,]\d|次|件|人|组|个|米)/.test(tail)||
+    if(!precise(a)||!precise(b)||given!==undefined&&!precise(given)||/^(?:[×÷+\-=]|[.,]\d|次|件|人|组|个|米)/.test(tail)||
       (m.index>1&&/\d,$/.test(t.slice(Math.max(0,m.index-2),m.index)))||
       (given===undefined&&/^[\p{L}/%$]/u.test(tail)))continue;
-    const n=op==='÷'?(Number(b)?Number(a)/Number(b):null):Number(a)*Number(b);
-    if(n!==null && !Number.isSafeInteger(Math.trunc(n)))continue;
-    if(op==='×'&&u&&v&&!(u===v&&['米','厘米'].includes(v)))continue;
-    const unit=op==='×'?(u&&v?'平方'+u:u||v):u+(u&&v?'/'+v:'');
+    let n=op==='÷'?(Number(b)?Number(a)/Number(b):null):Number(a)*Number(b);
+    let unit=op==='÷'?u+(u&&v?'/'+v:''):u||v;
+    if(op==='×'&&u&&v){
+      if(units[u][0]!=='length'||units[v][0]!=='length')continue;
+      unit=u===v?'平方'+u:'平方米';
+      n=n*units[u][1]*units[v][1]/units[unit][1];
+    }
+    if(op==='÷'&&!u&&v)continue;
+    if(op==='÷'&&u&&v&&n!==null&&units[u][0]===units[v][0]){
+      n=n*units[u][1]/units[v][1];unit='';
+    }
+    if(n!==null&&(!Number.isSafeInteger(Math.trunc(n))||n!==0&&Number(form(n))===0))continue;
     const result=n===null?'不可计算，除数不能为零':form(n)+unit;
     const checked=compareUnits(unit,unitGiven,n,given);
-    found.push({expr:a+u+op+b+v+(n!==null&&Number(form(n))!==n?'≈':'=')+result,
+    found.push({expr:a+u+op+b+v+(n!==null&&different(Number(form(n)),n)?'≈':'=')+result,
       mismatch:!!checked.mismatch,unitConflict:!!checked.unitConflict,unitUnknown:checked.unitUnknown,
       conversion:checked.conversion,a:Number(a),b:Number(b),u,v,n,op,given});
   }
@@ -59,6 +76,7 @@ function arithmetic(t) {
 }
 function extract(index,blueprint) {
   const cases=new Map(),issues=new Set(),equations=[],invalid=[];
+  let unsupported=false;
   const add=(fee,unit,count,success,f)=>{
     if(!unit || ![fee,count,success].every(numeric))return;
     let values;
@@ -77,7 +95,7 @@ function extract(index,blueprint) {
     if(validity(f.quote)!=='active')continue;
     const parsed=arithmetic(t);
     if(/\d[^，、。；=,;]{0,12}[÷×]\d/.test(t)&&parsed.length<(t.match(/[÷×](?=\d)/g)||[]).length){
-      issues.add('算式存在未支持的单位、数字或复合表达，无法完整复算，待核。');
+      unsupported=true;
     }
     for(const eq of parsed)equations.push({...eq,ref:f});
     if(!/成功/.test(t)||!/调用|请求/.test(t))continue;
@@ -85,7 +103,7 @@ function extract(index,blueprint) {
     const counts=[...t.matchAll(/(?:总调用(?:次数)?|调用总次数|总请求(?:次数)?)(?:为|是|共|:)?(\d+)次|(?<![\d.,负-])(\d+)次(?:调用|请求)/g)];
     const successes=[...t.matchAll(/成功(?:调用)?(?:次数|数)?(?:分别为|改为|为|是|:|共)?(\d+次(?:[、和及与或,]\d+次)*)/g)];
     if(fees.length!==1 || counts.length!==1 || !successes.length)continue;
-    if(/(?:\d[.,]|负|-)\d+(次|分|元)/.test(t)){issues.add('数据包含小数、分隔符或负数，请核对原始量与单位。');continue;}
+    if(/(?:\d[.,]|负|-)\d+(次|分|元)/.test(t)){unsupported=true;continue;}
     for(const s of successes)for(const n of s[1].matchAll(/\d+/g))add(fees[0][1],fees[0][2],counts[0][1]||counts[0][2],n[0],f);
   }
   if(blueprint.state==='ready'){
@@ -104,7 +122,7 @@ function extract(index,blueprint) {
   // A different total or currency may mean a different exercise. Never blend their givens.
   const bases=new Set([...cases.values()].map(c=>[c.unit,c.costFen,c.attempts].join('/')));
   if(bases.size>1)issues.add('检测到不同总量或单位，请分别核对案例，不能混用条件。');
-  return {cases:[...cases.values()],equations,invalid,issues:[...issues],ambiguous:bases.size>1};
+  return {cases:[...cases.values()],equations,invalid,issues:[...issues],unsupported,ambiguous:bases.size>1};
 }
 function describeSources(refs){
   const locations=new Map();
@@ -116,8 +134,9 @@ function describeSources(refs){
   return [...locations].map(([source,places])=>source+' · '+[...places][0]+(places.size>1?'等'+places.size+'处':'')).join('、')||'待核';
 }
 function calculationReport(index,blue) {
-  const {cases,equations,invalid,issues,ambiguous}=extract(index,blue);
+  const {cases,equations,invalid,issues,unsupported,ambiguous}=extract(index,blue);
   const lines=[...issues];
+  if(unsupported)lines.push('有未支持的单位、数字或复合表达，无法完整复算，待核。');
   if(invalid.length)lines.push('错误示例仅供纠错，不作为教师答案。'+index.citation(invalid[0]));
   const seen=new Set(),printed=new Set();
   for(const c of cases){
@@ -152,7 +171,7 @@ function calculationReport(index,blue) {
     lines.push(notice+'系统复算：'+eq.expr+conversion+'。'+index.citation(eq.ref,/[÷×]/));
   }
   if(!cases.length&&!equations.length)lines.push('未识别到可唯一复算的条件或算式，待核。');
-  return {lines,conflict:ambiguous||issues.length>0||equations.some(eq=>eq.mismatch),count:cases.length,hasMath:!!(cases.length||equations.length)};
+  return {lines,unsupported,conflict:ambiguous||issues.length>0||equations.some(eq=>eq.mismatch),count:cases.length,hasMath:!!(cases.length||equations.length)};
 }
 
 function timing(index,question) {
@@ -181,4 +200,4 @@ function timing(index,question) {
   if(conflict)lines.push('与要求的时长存在冲突，请核对。');
   return {lines,conflict,complete:!!active.length&&total>0};
 }
-module.exports={extract,arithmetic,calculationReport,timing};
+module.exports={extract,arithmetic,calculationReport,timing,writtenExpression};

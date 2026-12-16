@@ -1,11 +1,11 @@
 'use strict';
 const {names,tech,visible}=require('./review-index.service');
-const {calculationReport,timing}=require('./review-calculation.service');
+const {calculationReport,timing,writtenExpression}=require('./review-calculation.service');
 const {runBounded,literal,groundedSubjects,subjectParts}=require('./review-grounding.service');
 const {assess,sameSubject}=require('./review-meaning.service');
 const checks={
   原始条件:/总费用|次调用|总调用|单价|采购|已知条件|原始数据/,
-  算式:/\d\s*(?:元|分|件|次)?\s*[÷×=＝]|总费用\s*[÷/]/,
+  算式:new RegExp('(?:'+writtenExpression.source+'|总费用\\s*[÷/])','u'),
   教师答案:/教师(?:参考)?答案[：:，\s（(]|参考解答|标准答案[：:]/,
   计费假设:/失败(?:调用)?(?:仍然|仍|也|照常)?计费/,
   零成功结论:/(?:零成功|无成功|没有成功|成功(?:调用)?(?:次数|数)?(?:为|改为)?[0零]).{0,45}(?:不可|无法|不能)(?:计算|核算)/,
@@ -149,11 +149,11 @@ function render({index,blue,instruction,previousAnswer,reply}) {
         math ||= calculationReport(index,blue);
         lines.push(...math.lines);
         if(math.conflict)issues.add('calculation_error');
-        if(math.conflict||!math.hasMath)pending++;
+        if(math.conflict||math.unsupported||!math.hasMath)pending++;
       }else{
         let fact=topic==='原句'?literal(index,r.requirement):verified.get(topic);
-        if(fact&&topic==='算式'&&math&&(math.conflict||!math.hasMath)){
-          const status=math.conflict?'检测到算式或单位冲突，待核':'没有可确认的现行算式，待核';
+        if(fact&&topic==='算式'&&math&&(math.conflict||math.unsupported||!math.hasMath)){
+          const status=math.conflict?'检测到算式或单位冲突，待核' :math.unsupported?'存在未支持的表达，保留原式待核':'没有可确认的现行算式，待核';
           fact={...fact,status,conflict:math.conflict,line:'算式 · '+status+'。'};
           verified.set(topic,fact);
         }
