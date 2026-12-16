@@ -76,7 +76,9 @@ function review(index,topic) {
   const negations=evidence.filter(e=>e.status==='negative');
   const unresolved=evidence.filter(e=>e.status!=='active'&&e.status!=='negative');
   const matches=[...new Set([...affirmative,...negations,...unresolved].map(e=>e.f))];
+  for(const {context} of evidence)if(context&&!matches.includes(context))matches.push(context);
   const labels=new Map(matches.map(f=>[f,new Set()]));
+  for(const e of evidence)if(e.context)labels.get(e.context).add('condition');
   for(const e of evidence)labels.get(e.f).add(e.status);
   const positives=affirmative.map(e=>e.f);
   const current=positives.filter(f=>f.source==='current');
@@ -89,7 +91,7 @@ function review(index,topic) {
   let status=conflict?'冲突，待核':current.length?'已写入':explicit?'正文有明确否定，待核':
     index.partial?'选中范围证据不足，待核':upstream.length?'上游有据，正文待核':'证据不足，待核';
   if(unresolved.length&&!current.length&&!explicit&&!upstream.length){
-    const causes={teacher:'属于教师行为',thirdParty:'属于其他人员的行为',question:'仅见待判断的题干',superseded:'非现行要求',tentative:'尚未明确要求',counterexample:'反例不能作依据',quoted:'仅见引用',unknown:'适用条件不明'};
+    const causes={conditional:'条件未确认生效，不能算作当前交付要求',permission:'仅说明可以提交，未证明必须交付',teacher:'属于教师行为',thirdParty:'属于其他人员的行为',question:'仅见待判断的题干',superseded:'非现行要求',tentative:'尚未明确要求',counterexample:'反例不能作依据',quoted:'仅见引用',unknown:'适用条件不明'};
     status=(causes[unresolved[0].status]||'证据不足')+'，待核';
   }
   if(topic==='视觉规范'&&current.length&&!conflict)status='部分写入，完整规范待核';
@@ -99,7 +101,7 @@ function review(index,topic) {
     const local=matches.filter(f=>f.source===s);
     const first=local[0];
     if(first)citations.push(first);
-    const other=local.find(f=>f!==first&&(conflict||f.location!==first.location));
+    const other=evidence.find(e=>e.f===first&&e.context)?.context||local.find(f=>f!==first&&(conflict||f.location!==first.location));
     if(other&&s==='current')citations.push(other);
   }
   return {topic,status,conflict,source:[...new Set(positives.map(f=>f.source))],
@@ -170,7 +172,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
     if(!r.topics.length||extra.length){
       const open=groundedSubjects(r,index,reply,extra.length?extra:undefined);
       for(const fact of open){
-        lines.push(fact.line);results.push(fact);pending++;
+        lines.push(fact.line);results.push(fact);if(!fact.satisfied)pending++;
         if(fact.conflict)issues.add('citation_conflict');
         if(!fact.matched)issues.add('answer_missing');
       }

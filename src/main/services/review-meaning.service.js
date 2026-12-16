@@ -12,6 +12,24 @@ const counter=/错误(?:示例|说法|答案|算式|理解|计算示例|写法|�
 const testFrame=/(?:正误|[对错]错[题项]|判断题|选择题|是非题|改错题|辨析题|假设下列|辨别下列|判断(?:下列|以下|这段|这句|说法|是否)|是否(?:为真|属实|正确)|(?:正确|错误)的(?:一项|选项|说法)|请(?:选择|辨析))|^\s*[(（]?[A-D][.、）)]/;
 const unresolvedCondition=/(?:如果|假如|假使|倘若|一旦|待.{1,12}(?:批准|审核|启用|通过|同意|获批|开放|完成|确认)|(?:经|须经).{0,10}(?:同意|批准|通过|许可|获批)(?:后|方)|尚(?:未|待)|[若如].{1,14}(?:才|则|获批|允许)|(?:条件|前提)(?:是|为)|仅在|只有|(?:获批|同意|批准|允许|许可|通过)(?:后|了)?(?:才|才能|方可))/;
 const paused=/(?:暂(?:时)?不|暂缓|暂停|暂未|先不|尚未|现阶段不|目前不|还不)(?:布置|采用|要求|安排|实施|执行|生效|适用|提交)/;
+// Model permissions separately from duties. A condition can occur on either
+// side of the action, but cannot propagate into an unrelated next activity.
+const gated=/(?:等待|待|须经|需经|经由|经).{0,16}(?:核准|审批|批准|同意|许可|授权|开放|通过|获批|获准)|(?:获准|获批|批准|许可|通过|授权|同意|批复)(?:之?后|才|方)/;
+const inactive=/(?:尚?未|还没(?:有)?|没有|暂未|未能|并未)(?:正式|得到|获得|被|予以)?(?:核准|批准|授权|同意|许可|通过|获批|获准|生效|启动|启用|开放|满足|达成|落实)|(?:尚待|待定|有待|等待|仍待)(?:批准|批复|审批|确认|核准|授权|开放)|(?:条件|前提).{0,8}不(?:具备|成立|满足)/;
+const referent=/^(?:本|该|此|上述|以上|这|其)(?:个|一|一项|项|条)?(?:要求|规定|安排|任务|义务|条件|前提|作业|申请|活动|提交|计划|方案|约定)/;
+function deliveryFrame(left,right){
+  // Bound both sides at another independent action, not merely a comma.
+  const prior=left.split(/(?:提交|上交|交付|交回)[^，,；;]*(?:，|,|；|;)/).at(-1);
+  const following=right.split(/[；;]|[，,](?=.{0,12}(?:须|必须|应当|可|要)?(?:提交|上交|交付|交回))/)[0];
+  const before=normalModality(prior);
+  if(inactive.test(before)||inactive.test(following)||/前提(?:是|为)|条件是|仅当|须经/.test(following)||
+      gated.test(before)&&!/(?:已经?|现已)(?:正式)?(?:获准|获批|通过|批准|获得许可|获得批准)/.test(before))return 'conditional';
+  const clause=before.split(/[，,；;]/).at(-1);
+  const modality=[...clause.matchAll(/无须|无需|禁止|不得|不必|不许|不能|不准|不得不|必须|需要|应当|务必|须|方可|才可|可(?:以)?|允许|准许|有权|自愿|选做|自选|鼓励|建议|有机会/g)].at(-1);
+  if(modality&&/方可|才可|^可|允许|准许|有权|自愿|选做|自选|鼓励|建议|有机会/.test(modality[0])&&
+      !/(?:不可|不可不|不可以|不允许|不准许|不建议)$/.test(clause))return 'permission';
+  if(/^(?:.{0,16})?(?:为选做|任选|完全自愿|自愿参加|是否.{0,6}由.{0,6}自定|可交可不交|可自行决定)/.test(following))return 'permission';
+}
 const normalModality=s=>s.replace(/不得不|不能不|不可不|非得|必须得/g,'必须');
 const negative=/(?:尚未|还未|未(?:曾|能|明确|写入|使用|标注|给出|安排|设置|包含|列出|提供|要求|体现|规定|确定|提交|填写|实施|记录|执行|展示|发现|覆盖|落实|完成|采用)|没有(?!成功)|并非|不是|取消|作废|撤销|撤回|删除|删去|不再|勿|禁止|免于|无需|无须|不(?:应|可要求|要|必|用|需|能(?!(?:为|作|计算|核算))|得|允许|安排|采用|认可|提供|要求|设置|使用|作要求|给出|填写|计费|做|提交|上交|交付|记录|包含|作为|属于|用作|建议|标注|展示|适用|执行|开设))/;
 const tentative=/是否|要不要|可否|能否|假如|或许|可能|待(?:定|补|审|完善|确认|核|商议|决定)|[？?]|备选|酌情|可选|建议|如有需要|如果|自愿|可以自行|不作(?:硬性)?要求|视情况|打算|考虑|拟采用|尚待|供讨论|仅供参考/;
@@ -61,6 +79,10 @@ function frameOf(text,at,topic){
   if(!['纠错活动','典型误区'].includes(topic)){
     if(testFrame.test(prefix)||testFrame.test(text.slice(at)))return 'question';
     if(counter.test(prefix))return 'counterexample';
+  }
+  if(topic==='学员交付'){
+    const mode=deliveryFrame(prefix,text.slice(at));
+    if(mode)return mode;
   }
   if(roleSensitive.has(topic)||topic==='计费假设'){
     if(unresolvedCondition.test(prefix)||paused.test(prefix)||paused.test(text.slice(at)))return 'tentative';
@@ -135,7 +157,12 @@ function assess(index,topic,needle,qualify) {
       const prior=index.fragments[i-1];
       if(status==='active'&&prior?.key===f.key&&testFrame.test(prior.quote)&&!/(?:答案|现行要求|本次要求|任务要求)[：:]/.test(f.quote))status='question';
       if(status==='active'&&next?.key===f.key&&/^(?:现已|本次|这项|此项|此要求|该项|以上要求)(?:已经?|现已)?(?:取消|撤销|作废|不再采用)/.test(next.quote))status='superseded';
-      out.push({f,status,mention:match[0],at:match.index,object:topic==='学员交付'?targetOf(f,match):undefined});
+      let context;
+      if(status==='active'&&topic==='学员交付'&&next?.key===f.key&&index.verify(next)&&
+         referent.test(next.quote)&&(inactive.test(next.quote)||paused.test(next.quote))){
+        status='conditional';context=next;
+      }
+      out.push({f,status,context,mention:match[0],at:match.index,object:topic==='学员交付'?targetOf(f,match):undefined});
     }
   }
   return out;

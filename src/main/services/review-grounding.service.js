@@ -49,6 +49,38 @@ function subjectParts(request) {
   return plain.split(/(?:以及|并且|及其|和|与|及|、|[，。？！,?！；;\n])/).map(s=>s.replace(/\s+/g,'').trim())
     .filter(s=>s.length>1&&!/^(?:教学设计|原稿|原文|正文|这处|本节|本课|这一段|本段|当前版本|只读|全部)$/.test(s));
 }
+// Compare literal subject/value pairs, independently for each requested item.
+// Only simple current assertions are decidable here. Never infer a synonym,
+// teaching judgement, or current fact from a quotation alone.
+function assertionValues(subject,sentence) {
+  const values=[];
+  if(!/^[\p{L}\d]{2,24}$/u.test(subject))return values;
+  for(const piece of sentence.split(/[，,。；;！!?？\n、]/u)){
+    const clause=piece.trim().replace(/^(?:[（(]?\d+[)）.、]|\s|[「“])+/u,'').replace(/[」”]+$/gu,'').trim();
+    if(!clause.startsWith(subject))continue;
+    const match=clause.slice(subject.length).match(/^\s*(?:为|是|[：:])\s*([\p{L}\d]{1,28})$/u);
+    if(!match||/^(?:否|不|未|无|非|待|应|可|暂|拟|若|大约|也许)|还是|或者|而不是|不确定|不详|未知|可能|仅供|存疑|错误/.test(match[1]))continue;
+    values.push(match[1]);
+  }
+  return values;
+}
+function compareDeclarations(subject,hits,answer,cited,index){
+  const {validity}=require('./review-meaning.service');
+  const source=hits.filter(h=>h.f.source==='current'&&h.f.quote.includes(subject));
+  if(!source.length||index.partial||cited.some(m=>m[1]!=='正文')||validity(answer)!=='active')return;
+  const values=new Set(),attempted=new Set(assertionValues(subject,answer));
+  for(const m of cited)for(const value of assertionValues(subject,m[2]))attempted.add(value);
+  if(!attempted.size)return;
+  for(const {f} of source){
+    if(validity(f.quote)!=='active'||/题干|错误示例/.test(f.role)||/「|“|”|」|[？?]|例如|据说|仅举例/.test(f.quote))return;
+    const candidates=assertionValues(subject,f.quote);
+    if(!candidates.length)return;
+    for(const value of candidates)values.add(value);
+  }
+  if(values.size!==1)return;
+  const conflict=[...attempted].some(v=>!values.has(v));
+  return {conflict,satisfied:!conflict,source};
+}
 function groundedSubjects(request,index,reply,parts=subjectParts(request)) {
   const marked=reply.split(/\n/).filter(s=>new RegExp('^\\s*'+request.id+'[.、．)]').test(s));
   const line=marked.length?marked.join('\n'):request.id===1?reply:'';
@@ -73,6 +105,14 @@ function groundedSubjects(request,index,reply,parts=subjectParts(request)) {
     const ambiguous=hits.length>1&&new Set(hits.map(h=>h.f.quote)).size>1;
     const top=hits.slice(0,3);
     const label=visible(subject).slice(0,52);
+    const proof=!hasWrongCitation&&compareDeclarations(subject,hits,line,cited,index);
+    if(proof){
+      const status=proof.conflict?'答复与正文表述不一致，待核':'答复与正文的明确表述相符';
+      const rows=proof.source.slice(0,2);
+      facts.push({topic:label,status,line:label+' · '+status+'。'+rows.map(({f})=>index.citation(f,new RegExp(subject))).join('；'),
+        source:['current'],refs:rows.map(({f:{quote,...ref}})=>ref),conflict:proof.conflict,matched:true,satisfied:proof.satisfied});
+      continue;
+    }
     const quote=top.map(({f,key})=>index.citation(f,key?new RegExp(key):null)).join('；');
     const exact=top.find(h=>h.exact);
     const matched=!!exact&&!hasWrongCitation&&!remainder&&!ambiguous&&
