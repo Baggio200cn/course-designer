@@ -171,17 +171,13 @@ function register(ipcMain, getDeps) {
       }
 
       // 确认即归档（每节一份，失败不阻断）
-      try {
-        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        okItems.forEach((i) => archiveConfirmedArtifact({ db, notebookId, stage, artifactId: Number(i.artifactId) })
-          .catch((e) => console.warn('[auto-archive] 批量归档失败：' + e.message)));
-      } catch (e) { console.warn('[auto-archive] 批量归档触发失败：' + e.message); }
+      const archive = await require('../../services/confirmation-archive.service').afterBatch(db,notebookId,stage,okItems);
 
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage, channel: 'v2:confirmStageBatch', count: okItems.length });
       return {
         success: true,
-        data: { confirmed: okItems.length, skipped, nextStage, workflowState },
+        data: { ...archive, confirmed: okItems.length, skipped, nextStage, workflowState },
       };
     } catch (error) {
       console.error('[v2:confirmStageBatch]', error);

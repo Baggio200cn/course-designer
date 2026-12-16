@@ -695,11 +695,7 @@ function register(ipcMain, getDeps) {
       // ══════════════════════════════════════════════════════════════════
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
       //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-      try {
-        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        archiveConfirmedArtifact({ db, notebookId, stage: 'schedule', artifactId: artifactId })
-          .catch((e) => console.warn('[auto-archive] schedule 异步失败：' + e.message));
-      } catch (e) { console.warn('[auto-archive] schedule 触发失败：' + e.message); }
+      const archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'schedule', artifactId: artifactId });
       let nextWorkflow = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
@@ -715,7 +711,7 @@ function register(ipcMain, getDeps) {
         data: {
           notebookId,
           artifactId,
-          confirmed: true,
+          confirmed: true, ...archive,
           // 回给前端，界面可据此立即跳到教学设计，不必等下一次轮询
           workflowState: nextWorkflow,
           unlockedStages: nextWorkflow?.unlockedStages || null,

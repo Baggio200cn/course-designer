@@ -2969,7 +2969,7 @@ export default function V2App() {
     if (res.data?.workflowState) setWorkflowState(res.data.workflowState);
     if (wasConfirmed || stayOnBlueprint) {
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('课程蓝图已确认，可以开始制作第一节。');
+      setAssistantStatus(res.data?.warning || '课程蓝图已确认，可以开始制作第一节。');
       return;
     }
     const unlocked = arr(res.data?.unlockedStages);
@@ -2980,7 +2980,7 @@ export default function V2App() {
       const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: 'design' });
       if (sw?.success) applyStageNavigation(selectedNotebookId, sw.data);
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('✅ 进度表已确认，已进入「教学设计」阶段。');
+      setAssistantStatus(res.data?.warning || (sw?.success ? '进度表已确认，已进入教学设计。' : '进度表已确认，请重新进入教学设计。'));
     } else {
       await loadNotebookContext(selectedNotebookId);
       setAssistantStatus('进度表已确认，但教学设计仍未解锁——请把上方提示的问题处理完再试。');
@@ -3323,7 +3323,7 @@ export default function V2App() {
     const res = await api.confirmDesignV2({ notebookId: selectedNotebookId, artifactId: designState.artifactId });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
     setDesignState((prev) => ({ ...prev, confirmed: true }));
-    setAssistantStatus('教学设计已确认，讲稿阶段已解锁。');
+    setAssistantStatus(res.data?.warning || '教学设计已确认。');
     await loadNotebookContext(selectedNotebookId);
   };
   const handleExportDesignWord = async () => {

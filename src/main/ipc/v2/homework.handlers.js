@@ -363,15 +363,12 @@ function register(ipcMain, getDeps) {
       const updated = await db.updateArtifact(homeworkId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
       },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:payload.expectedRevision ? {expectedRevision:payload.expectedRevision} : {});
+      let archive = { archived: false };
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
         // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
         //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-        try {
-          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-          archiveConfirmedArtifact({ db, notebookId, stage: 'homework', artifactId: homeworkId })
-            .catch((e) => console.warn('[auto-archive] homework 异步失败：' + e.message));
-        } catch (e) { console.warn('[auto-archive] homework 触发失败：' + e.message); }
+        archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'homework', artifactId: homeworkId });
         if (typeof syncWorkflowStageAvailability === 'function') {
           try { await syncWorkflowStageAvailability(notebookId, { preferredStage: 'homework' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
@@ -383,7 +380,7 @@ function register(ipcMain, getDeps) {
       }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'homework', artifactId: homeworkId, channel: 'v2:homeworkConfirm' });
-      return { success: true, data: { homeworkId, confirmed: true } };
+      return { success: true, data: { homeworkId, confirmed: true, ...archive } };
     } catch (e) {
       console.error('[v2:homeworkConfirm]', e);
       return { success: false, error: e.message };

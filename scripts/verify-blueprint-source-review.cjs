@@ -3,8 +3,11 @@ process.env.YUKE_PG_URL='pglite://memory';
 const assert=require('node:assert/strict'),Db=require('../src/main/database/db-pg'),contract=require('../src/main/services/teaching-plan-contract.service');
 const {fingerprint}=require('../src/main/services/course-material-write.service'),{chunksOf}=require('../src/main/services/material-understanding.service');
 const {materialRevision}=require('../src/main/services/material-version.service');
+const fs=require('node:fs');
+const tmp=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'yuke-source-review-'));
 async function main(){
  const db=Db.fromTenant('source-review-isolated'),handlers={};
+ await require('../src/main/services/workspace-dir.service').setRoot(db,tmp);
  require('../src/main/ipc/v2/schedule.handlers').register({handle:(k,h)=>{handlers[k]=h}},()=>({db}));
  const mats=[1,2].map(i=>({id:'m'+i,fileName:'资料'+i,tags:['content'],text:'第'+i+'组共同标注公告发布与生效日期。'}));
  const nb=await db.createNotebook({name:'来源核对',courseMaterials:mats});
@@ -53,4 +56,4 @@ async function main(){
  assert.equal((await call('apply',{...write,version:stale.version,sourceFingerprint:stale.sourceFingerprint})).success,false);
  console.log('PASS unaffected session, per-point inspect and replacement, refused forged source / stale versions, shared-point lessons remain isolated, reviewed full course');
 }
-main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>Db.closeAll());
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await Db.closeAll();fs.rmSync(tmp,{recursive:true,force:true});});

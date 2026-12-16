@@ -160,7 +160,7 @@ function AssessmentSession({ api, notebookId, lessonNumber, onSaved, config, ren
       <p>{config.confirmText}</p>
       <form method="dialog"><button autoFocus>返回修改</button><button type="button" onClick={()=>{
         reminder.current.close();
-        run('正在保存正式'+label+'…',async()=>{ dataOf(await api[config.confirm](payload)); await refresh(); onSaved?.(); });
+        run('正在保存正式'+label+'…',async()=>{ const saved=dataOf(await api[config.confirm](payload)); await refresh(); if(saved?.warning)setMessage(saved.warning); onSaved?.(); });
       }}>保存正式{label}</button></form>
     </dialog>
   </section>;

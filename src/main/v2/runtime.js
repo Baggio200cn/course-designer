@@ -664,11 +664,7 @@ function createV2Runtime(deps = {}) {
           });
           // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
           //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-          try {
-            const { archiveConfirmedArtifact } = require('../services/auto-archive.service');
-            archiveConfirmedArtifact({ db, notebookId, stage: 'lecture', artifactId: finalArtifact.id })
-              .catch((e) => console.warn('[auto-archive] lecture 异步失败：' + e.message));
-          } catch (e) { console.warn('[auto-archive] lecture 触发失败：' + e.message); }
+          const archive = await require('../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'lecture', artifactId: finalArtifact.id });
           // v4.3.3 Codex #2：新流程 lecture → quiz（不再 lecture → ppt）
           await syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
           // v4.3.3 Codex #5：上游 lecture 改 → 下游 quiz/homework/video/report 标 dirty
@@ -703,8 +699,9 @@ function createV2Runtime(deps = {}) {
           // Phase-6 M3.2：强制接受时附加警告 + 审计标记
           const finalWarnings = isForceAccepted
             ? [...(quality.warnings || []), `[force-accepted] 用户在质量未达标的情况下强制接受：${quality.errors.join('；')}`]
-            : (quality.warnings || []);
+            : [...(quality.warnings || [])];
 
+          if (archive.warning) finalWarnings.push(archive.warning);
           return {
             // v4.3.3 Codex Round 3 #2：lecture 后下游是 quiz（不再是 ppt 老顺序）
             output: { unlockedStage: 'quiz', forceAccepted: isForceAccepted },
@@ -712,7 +709,7 @@ function createV2Runtime(deps = {}) {
             outputArtifactIds: [draftsArtifact?.id, finalArtifact?.id].filter(Boolean),
             metadata: { quality, forceAccepted: isForceAccepted, conflictDecision: conflictDecision.resolution },
             value: {
-              success: true,
+              success: true, ...archive,
               data: await attachRuntimeMeta(await buildLectureStageBundle(notebookId), notebookId, 'lecture', quality),
               artifacts: { lectureDrafts: draftsArtifact, lectureFinal: finalArtifact },
               quality,
@@ -1165,11 +1162,7 @@ function createV2Runtime(deps = {}) {
           // v4.3.3 Codex #2：新流程 ppt → lecture（不再 ppt → video）
           await syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'ppt' });   // 2026-08-08 单节确认只解锁不跳转
           // 2026-08-08 确认即归档：课件成品自动写进 03-教学课件（失败不阻断确认）
-          try {
-            const { archiveConfirmedArtifact } = require('../services/auto-archive.service');
-            archiveConfirmedArtifact({ db, notebookId, stage: 'ppt', artifactId: outlineArtifact.id })
-              .catch((e) => console.warn('[auto-archive] ppt 异步失败：' + e.message));
-          } catch (e) { console.warn('[auto-archive] ppt 触发失败：' + e.message); }
+          const archive = await require('../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'ppt', artifactId: outlineArtifact.id });
           // v4.3.3 Codex #5：上游 ppt 改 → 下游 lecture/quiz/homework/video/report 全标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
             try { await db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed', require('../services/lesson-evidence-graph.service').scopeFor(outlineArtifact)); } catch (_) {}
@@ -1183,8 +1176,9 @@ function createV2Runtime(deps = {}) {
           // Phase-6 M3.2：强制接受时附加警告 + 审计标记
           const finalWarnings = pptForceAccepted
             ? [...(quality.warnings || []), `[force-accepted] 用户在质量未达标的情况下强制接受：${quality.errors.join('；')}`]
-            : (quality.warnings || []);
+            : [...(quality.warnings || [])];
 
+          if (archive.warning) finalWarnings.push(archive.warning);
           return {
             // v4.3.3 Codex Round 3 #2：ppt 后下游是 lecture（不再是 video 老顺序）
             output: { unlockedStage: 'lecture', pageCount: normalized.pptPages.length, forceAccepted: pptForceAccepted },
@@ -1192,7 +1186,7 @@ function createV2Runtime(deps = {}) {
             outputArtifactIds: [outlineArtifact?.id, ...pageArtifacts.map((item) => item?.id)].filter(Boolean),
             metadata: { quality, forceAccepted: pptForceAccepted },
             value: {
-              success: true,
+              success: true, ...archive,
               data: await attachRuntimeMeta(await buildPptStageBundle(notebookId), notebookId, 'ppt', quality),
               artifacts: { pptOutline: outlineArtifact, pageImages: pageArtifacts },
               quality,

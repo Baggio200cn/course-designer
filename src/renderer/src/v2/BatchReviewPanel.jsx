@@ -335,7 +335,7 @@ ${r.data.root}`); }
                 const result = await api.confirmStageBatchV2({ notebookId, stage, artifactIds: eligible.map(i => Number(i.artifactId)) });
                 if (!result?.success) throw new Error(result?.error || '批量确认失败');
                 await load();
-                setRefineTip('已确认 ' + result.data.confirmed + ' 节。请继续处理剩余课次，或查看「变更与验收」。');
+                setRefineTip(result.data.warning || '已确认 ' + result.data.confirmed + ' 节。请继续处理剩余课次，或查看「变更与验收」。');
               } catch (error) {
                 setRefineTip(error.message);
               } finally { setConfirmingAll(false); }
