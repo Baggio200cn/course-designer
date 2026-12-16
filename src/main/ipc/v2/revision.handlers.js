@@ -175,7 +175,7 @@ function register(ipcMain, getDeps) {
       const alignment=graph.inspect(artifacts,p,blueprintEvidence);
       const result = await audit(client, {
         alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice},
-        stage:p.stage, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
+        stage:p.stage, version:p.version, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
         previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,
         fields: field && !whole ? [field] : revisionFields(p.stage, a.content, true),
         scope:field && !whole ? '仅选中位置' : '当前正文',

@@ -56,27 +56,13 @@ async function ask(client, payload, prompt, partial = false) {
   return readable(raw);
 }
 
-// Verbatim anchors for numerical reviews. They show presence, never correctness.
-function currentFacts(fields, instruction) {
-  if (!/原始数据|已知条件|计算过程|计算案例|计算示例|算式|复算/.test(instruction || '')) return [];
-  const hits = new Map();
-  for (const {label,text} of fields) {
-    for (const line of text.match(/[^。！？；\n]+[。！？；]?/gu) || []) {
-      const quote = line.trim();
-      if (quote.length > 320 || /\b[a-f0-9]{32,}\b/i.test(quote) || hits.has(quote)) continue;
-      const body = quote.replace(/^\d+[.、]\s*/, '').replace(/〔来源：[^〕]*〕/g,'');
-      if (!/[\u3400-\u9fff=＝]/u.test(body) ||
-          !/\d+\D+\d+|不可计算|不能计算|无定义|不能为零|除数|标注|分母|步长|上限|下限/.test(body)) continue;
-      hits.set(quote,{label,quote});
-      if (hits.size >= 16) return [...hits.values()];
-    }
-  }
-  return [...hits.values()];
-}
+const {makeIndex,anchors:selectAnchors,hidden}=require('./review-index.service');
+const {render,plan}=require('./review-report.service');
 
 async function audit(client, { fields, blueprintEvidence, prep, findings, ...request }) {
   const { points, lessons, activities, ...basis } = blueprintEvidence;
-  fields = fields.filter(f=>!(/^[a-f0-9]{32,}$/i.test(f.text.trim()) && /[a-f]/i.test(f.text)));
+  fields = fields.filter(f=>!hidden(f.text));
+  const index=makeIndex(fields,prep,blueprintEvidence,request.version,request.scope);
   const rows = fields.map(({label,text}) => ({source:'当前正文',label,text}));
   if (!rows.length) throw Error('没有可读取的正文，请先检查保存状态。');
   for (const [label,items] of Object.entries({知识点:points,课次:lessons,教学活动:activities,程序检查:findings})) {
@@ -84,11 +70,13 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
   }
   const { text, ...preparationEvidence } = prep;
   if (text) rows.push({source:'上游备课稿',label:'已确认正文',text});
-  const facts = currentFacts(fields,request.instruction);
+  const facts=selectAnchors(index,request.instruction);
+  const requirements=plan(request.instruction,request.previousAnswer,index);
+  if(requirements.length>1)request.requirements=requirements.map(({id,requirement,criteria})=>({id,requirement,criteria}));
   const base = {...request, blueprintEvidence:basis, preparationEvidence};
   const anchors = facts.length ? {currentFacts:facts} : {};
 
-  const synthesis = '这是同一份当前正文及不同来源的参考资料。只凭当前正文原文或其带位置摘录判断是否写入。分段是技术切分，不是不同版本。某段未提及不能否定其他段的明文证据。不得要求教师重传已提供的材料。只用教师可读的中文位置，不输出技术字段路径或Markdown表格。教学目标也是正文。明确区分目标中的结论、课堂中的原因说明、视觉要求中的单个标注与完整规范。凡有部分证据应写“部分已写入”并拆出缺少部分，不得整项写仅上游有。第六项只归纳差距，不重复推断。' +
+  const synthesis = '多项要求按教师编号逐项作答。每一项均引用对应来源和「原文短句」，不得将题干、错误示例或目标当作答案。这是同一份当前正文及不同来源的参考资料。只凭当前正文原文或其带位置摘录判断是否写入。分段是技术切分，不是不同版本。某段未提及不能否定其他段的明文证据。不得要求教师重传已提供的材料。只用教师可读的中文位置，不输出技术字段路径或Markdown表格。教学目标也是正文。明确区分目标中的结论、课堂中的原因说明、视觉要求中的单个标注与完整规范。凡有部分证据应写“部分已写入”并拆出缺少部分，不得整项写仅上游有。第六项只归纳差距，不重复推断。' +
     (facts.length ? '先读currentFacts，它是从当前正文逐字提取的证据原句，不能概括为仅上游有。每个案例单独一行，分别列出原始条件、计算过程、教师答案，每一格标明出处与位置。题干给了条件但没写答案时，条件仍属正文。复算不是已写入的答案。结尾逐格复查，禁止将部分缺失归纳为整组缺失。' : '');
   // Keep raw evidence within a bounded 32k serialized character budget.
   const direct = JSON.stringify(rows).length <= 32000;
@@ -128,13 +116,8 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
     }
     reply = await ask(client,{...base,...anchors,notes,...(retain ? {fields:current} : {})},synthesis+'摘录没有覆盖的问题标明待核，禁止凭摘要宣称全文没有缺项。');
   }
-  if (facts.length) {
-    const excerpts = facts.map(({label,quote})=>{
-      const place = String(label).match(/第\d+项/g)?.join(' › ');
-      return (place ? place+' · ' : '')+'“'+quote+'”';
-    });
-    reply += '\n\n正文核对摘录（系统直接提取，最多十六条，含题干或错误示例，不能视为标准答案）\n'+excerpts.join('\n');
-  }
-  return {reply, coverage:{fields:fields.length,segments:parts.length + Number(retain),preparation:prep.state,blueprint:blueprintEvidence.state}};
+  const checked=render({index,blue:blueprintEvidence,instruction:request.instruction,previousAnswer:request.previousAnswer,reply});
+  return {...checked,coverage:{fields:fields.length,segments:parts.length+Number(retain),preparation:prep.state,
+    blueprint:blueprintEvidence.state,requirements:requirements.length,pending:checked.pending}};
 }
 module.exports = { preparation, audit, readable, batches };
