@@ -125,7 +125,8 @@ async function exportArtifactToFile(artifact, notebook, outputPath, db = null) {
       }
       // 2026-10-01 成品保真 C：封面用本节上下文、讲者备注用本节讲稿（与页面导出同一份 ppt-export-context）
       const ectx = require('../services/ppt-export-context.service');
-      await exportCoursePpt({ courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(notebook.id))?.pptExternalReferences), notebook, framework: null, modules: [], pptPages: pages, outputPath, lessonContext: ectx.lessonContextOf(artifact) });
+      const confirmedMedia=require('../export/ppt-media-readback').confirmed(artifact);
+      await exportCoursePpt({ confirmedReceipts:confirmedMedia?[confirmedMedia]:[], confirmedLesson:confirmedMedia?.lesson, courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(notebook.id))?.pptExternalReferences), notebook, framework: null, modules: [], pptPages: pages, outputPath, lessonContext: ectx.lessonContextOf(artifact) });
       return;
     }
     case 'design_doc':

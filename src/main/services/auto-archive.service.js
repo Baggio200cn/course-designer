@@ -133,7 +133,9 @@ const STAGE_EXPORT = {
       if (db) pages = await attachPptPageImages(db, nb.id, pages, Number(lessonNumber) || 0);
       const ectx = require('./ppt-export-context.service');
       const lessonContext = ectx.lessonContextOf(artifact);
+      const confirmedMedia=require('../export/ppt-media-readback').confirmed(artifact);
       await exportCoursePpt({
+        confirmedReceipts:confirmedMedia?[confirmedMedia]:[],confirmedLesson:confirmedMedia?.lesson,
         courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(nb.id))?.pptExternalReferences),
         notebook: nb,
         lessonContext,

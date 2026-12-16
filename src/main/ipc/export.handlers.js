@@ -275,12 +275,15 @@ function register(ipcMain, getDeps) {
     const notebookId = Number(payload.notebookId);
     if (!db) return { success: false, error: 'Database not initialized' };
     const lessonReview = require('../services/saved-lesson-ppt.service');
+    const mediaReadback=require('../export/ppt-media-readback');
+    let reviewedMedia=null;
     if (payload.exportCurrentVersion !== true && payload.savedLessonNumber == null) {
       const pending = await lessonReview.pendingReview(db,notebookId,Number(payload.exportLessonNumber));
       if (pending.length) return lessonReview.reviewRequired(pending);
     }
     if (payload.savedLessonNumber != null) {
       const saved = await lessonReview.savedLessonPpt(db,notebookId,payload.savedLessonNumber);
+      reviewedMedia=mediaReadback.confirmed(saved.outline);
       const pending = lessonReview.pendingPages(saved.outline,payload.savedLessonNumber);
       if (pending.length && payload.exportCurrentVersion !== true) return lessonReview.reviewRequired(pending);
       payload = {notebookId, exportLessonNumber:saved.lessonContext.lessonNumber, pptPages:saved.pages,
@@ -327,7 +330,8 @@ function register(ipcMain, getDeps) {
     try {
       const filled = await require('../services/ppt-page-writeback.service').preserveServerImages(db, notebookId, publication.pptPages, { lessonNumber: exportLessonNumber });
       if (filled) console.log(`[ppt:exportCourse] ${filled} 页用库里服务器写回的配图补齐（前端那份还是旧的）`);
-    } catch (e) { console.warn('[ppt:exportCourse] 服务器配图补齐失败（放行）：', e.message); }
+    } catch (_) { return {success:false,error:'无法核对服务器配图，已停止导出。请刷新本节后重试。'}; }
+    const confirmedReceipts=reviewedMedia?[reviewedMedia]:await mediaReadback.receiptsFor(db,notebookId,publication.pptPages,exportLessonNumber);
     // 簇P0-2：导出前内容质检——占位话术/封面缺主题/概览<4环节/版式单调/design-first 页无锚点。
     //   block 项并入 blockingIssues → exportRuntime 拦下导出不写文件，错误串含问题页清单（UI 红字）。
     //   方案=只标记不自动重生成（老师按节点重试）。best-effort：门禁异常绝不阻断导出。
@@ -375,6 +379,7 @@ function register(ipcMain, getDeps) {
       });
       if (picked.canceled || !picked.filePath) return { cancelled: true };
       const filePath = await exportCoursePpt({
+        confirmedReceipts,confirmedLesson:exportLessonNumber,
         courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(notebookId))?.pptExternalReferences),
         notebook: publication.notebook,
         framework: publication.framework,

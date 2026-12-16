@@ -1113,6 +1113,13 @@ function createV2Runtime(deps = {}) {
             : null;
           const confirmedPptMetadata = confirmedPptBefore?.metadata || {};
           const reviewedPptScope = payload.reviewedPptScope;
+          const confirmedPages = saved ? saved.pages.map((page,index)=>{
+            const {_lessonNumber,...stored}=page;
+            return {...stored,...normalized.pptPages[index]};
+          }) : normalized.pptPages;
+          const mediaReadback=require('../export/ppt-media-readback');
+          const confirmedMedia=confirmLessonNumber>0 ? await mediaReadback.snapshot(confirmedPages,confirmLessonNumber) : null;
+          if(saved)await mediaReadback.checkSnapshot(saved.pages,confirmedMedia);
 
           const outlineArtifact = await upsertStageArtifact(notebookId, {
             refKey: 'pptOutlineId',
@@ -1126,17 +1133,14 @@ function createV2Runtime(deps = {}) {
             title: confirmLessonNumber > 0
               ? `${notebook.name || '课程'}-第${confirmLessonNumber}节-PPT页级框架`
               : `${notebook.name || '课程'}-PPT页级框架`,
-            content: saved ? {...saved.outline.content, ...normalized, pptPages: saved.pages.map((page,index) => {
-              const {_lessonNumber, ...storedPage} = page;
-              return {...storedPage, ...normalized.pptPages[index]};
-            })} : normalized,
+            content: saved ? {...saved.outline.content, ...normalized, pptPages: confirmedPages} : normalized,
             format: 'json',
             status: 'confirmed',
             confirmed: true,
             previewText: normalized.pptOutline.slice(0, 120),
             // 携带本节元信息（学时/节次），供下游按节取源 + 重启后兜底
             metadata: confirmLessonNumber > 0
-              ? { ...confirmedPptMetadata, lessonNumber: confirmLessonNumber,
+              ? { ...confirmedPptMetadata, confirmedMedia, lessonNumber: confirmLessonNumber,
                   lessonContext: { ...(confirmedPptMetadata.lessonContext || {}),
                     ...(payload?.lessonContext || { lessonNumber: confirmLessonNumber, totalHours: lessonHours }),
                     designId: confirmedPptMetadata.designId || confirmedPptMetadata.lessonContext?.designId || null } }
