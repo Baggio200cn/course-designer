@@ -258,13 +258,13 @@ function readLessonBlueprint(artifacts, materials, lessonNumber) {
       (latest.metadata?.lessonSourceReviews || original.sourceFingerprint !== fingerprint(materials))) {
     const reviews = require('./blueprint-source-review.service');
     const lesson = reviews.readVerifiedLesson(latest,materials,Number(lessonNumber));
-    return {artifact:latest,version:reviews.lessonVersion(latest,Number(lessonNumber)),lesson};
+    return require('./lesson-requirements.service').binding(latest,lesson,lessonNumber,reviews.lessonVersion(latest,Number(lessonNumber)));
   }
   const blueprint = readCourseBlueprint(artifacts, materials);
   if (!blueprint) return null;
   const lesson = basisForLesson(blueprint.plan, lessonNumber);
   if (!lesson) fail('MISSING_BLUEPRINT_LESSON', '最新课程蓝图没有本节的知识点安排。');
-  return { artifact: blueprint.artifact, version: blueprint.version, lesson };
+  return require('./lesson-requirements.service').binding(blueprint.artifact,lesson,lessonNumber,blueprint.version);
 }
 
 async function assertBlueprintUnchanged(db, notebookId, lessonNumber, expected) {

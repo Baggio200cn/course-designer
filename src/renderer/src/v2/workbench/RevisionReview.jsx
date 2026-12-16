@@ -110,7 +110,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
     if (stage === 'ppt' && (!f.text.trim() || f.path.some(part => ['visual', 'countFix', 'sourceSection', 'sourceDesignSection', 'referenceImageName', 'referenceImageDirective', 'narrativeGoal', 'interactionPrompt'].includes(part)))) return false;
     if (pageNumber) return f.pageNumber === pageNumber;
     if (numberedItem) return f.path.some((part, i) =>
-      ['questions', 'assignments'].includes(part) && f.path[i + 1] === numberedItem - 1);
+      ['questions', 'assignments', 'tasks'].includes(part) && f.path[i + 1] === numberedItem - 1);
     return true;
   });
   const readOnly = editing.readOnly;
@@ -238,6 +238,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
                 <p>{question}</p>
                 <strong><WorkflowRole role={stage} size={24}/> 审核答复</strong>
                 {coverage && <small>已读取 {coverage.fields} 项正文 · {coverage.segments} 段 · 备课稿{coverage.preparation} · {coverage.blueprint==='ready'?'已读取确认蓝图':'未取得有效蓝图'}{coverage.pendingQuestions?.length>0?' · 第 '+coverage.pendingQuestions.join('、')+' 项仍有待核内容':''}</small>}
+                {coverage?.cases && <p>已核对 {coverage.cases.total} 个计算案例，正文有完整教师答案 {coverage.cases.written} 个，仅上游有完整答案 {coverage.cases.upstream} 个{coverage.cases.conflicts?'，存在冲突 '+coverage.cases.conflicts+' 个':''}。系统复算单独列出。</p>}
                 <div style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{reply}</div>
               </section>)}
               {asking && <p role="status">{asking}<br/>正在核对已保存的正文和上游依据，正文保持不变…</p>}
@@ -251,6 +252,11 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
             {data?.alignment?.minutes && <section className="review-phase">
               <strong>蓝图安排 · 实操 {data.alignment.practice} / {data.alignment.minutes} 分钟</strong>
               {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
+              {data.alignment.fulfilment?.map(row=><p key={row.goal}>
+                <strong>{row.title}</strong> · {row.state==='linked'
+                  ? '已确认的测验或作业中有实作任务'+(row.withCriteria?.length?'及评价依据。':'，评价依据待核。')
+                  : row.state==='missing'?'已确认的测验或作业中未找到对应实作任务。':'测验或作业的版本、内容或知识点归属待核。'}
+              </p>)}
               {!!data.alignment.impact?.items?.length && <p>本次资料变更关联 {data.alignment.impact.items.map(u=>u.label).join('、')}。请优先复核，原稿保持不变。</p>}
               {!!data.alignment.unknown.length && <details><summary>需核对的关联（{data.alignment.unknown.length}）</summary>
                 {data.alignment.unknown.map(item=><p key={item}>{item}</p>)}</details>}

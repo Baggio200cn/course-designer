@@ -10,8 +10,25 @@ function text(x,max=1000){
   if(typeof x!=='string'||!x.trim()||x.length>max||/^(待补|略$|暂无|请自行)/.test(x.trim()))reject('缺少具体教学交付内容或超长');
   return x.trim();
 }
+// A criterion may be a labelled rubric. Only small JSON data survives the
+// boundary. Placeholder detection and actual assessment remain distinct.
+function criterion(value,depth=0){
+  if(depth>4)reject('评价标准层级过多');
+  if(typeof value==='string')return value.trim();
+  if(typeof value==='number'&&Number.isFinite(value))return value;
+  if(Array.isArray(value))return value.map(v=>criterion(v,depth+1));
+  if(value&&typeof value==='object'){
+    return Object.fromEntries(Object.entries(value).filter(([k])=>!['__proto__','prototype','constructor'].includes(k)).map(([k,v])=>[k,criterion(v,depth+1)]));
+  }
+  reject('请核对评价标准的内容');
+}
 function normalize(activity){
   const out={};
+  for(const k of ['criteria','rubric']){
+    if(activity[k]==null||activity[k]==='')continue;
+    if(JSON.stringify(activity[k]).length>3000)reject('评价标准过长，请将细则拆分到对应活动');
+    out[k]=criterion(activity[k]);
+  }
   if(activity.teacherAnswer) out.teacherAnswer=text(activity.teacherAnswer,3500);
   if(activity.assumption) out.assumption=text(activity.assumption);
   if(activity.cases){

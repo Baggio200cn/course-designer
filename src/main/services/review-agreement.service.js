@@ -33,7 +33,7 @@ async function verify(db,p,key){
 function describe(phase,key,records,{request,kind,reply,limit,agreement}){
   const unresolved=kind==='clarify'?[reply]:[];
   return {key,stage:phase,keep:keep(request),pending:unresolved,
-    sources:records.map(({id,version,keep})=>({id,version,keep})),agreement,
+    sources:records.map(({id,version,keep,requirementsRevision})=>({id,version,keep,...(requirementsRevision?{requirementsRevision}:{})})),agreement,
     budget:{outputLimit:limit,remainingCost:null,paidAuthorization:false},
     next_steps:kind==='edit'?'等待教师同意本轮方案':kind==='clarify'?'等待教师补充':'只读讨论结束'};
 }

@@ -95,7 +95,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
   const systemPrompt = [
     '你是职业教育课堂在线测验出题专家。',
     '出题原则（必须严格遵守）：',
-    `1. 出题主依据是【老师正式讲课稿的核心内容】，从中精选最关键的知识点出题；PPT 骨架只用于把每题定位到第几页(sourcePageNumber)。整节课共出 ${totalQuestions} 道题——一次课只有 80 分钟(2 课时)，目的是"精"不是"多"，绝不要"每页都出题"。`,
+    `1. 出题主依据是【老师正式讲课稿的核心内容】，从中精选最关键的知识点出题；PPT 骨架只用于把每题定位到第几页(sourcePageNumber)。整节课共出 ${totalQuestions} 道题。按本节已确认的课时和范围实施，每道题应有明确检测目标。`,
     includeComprehensive
       ? `2. 这 ${totalQuestions} 道题里最多含 1 道跨页综合题（sourcePageNumber 填 0）；其余覆盖本节最重要的知识点即可，不必覆盖每一页。`
       : `2. 题量很小，全部聚焦本节最核心的知识点，不必覆盖每一页。`,
@@ -106,6 +106,7 @@ async function generateQuizFromPpt({ aiClient, lessonMeta = {}, pptPages = [], l
     '7. 每题必须给出 explanation（解析），引用 PPT 第 X 页或讲稿哪段。',
     focus ? `8. 本次测验聚焦课件第 ${focusPage} 页《${focus.title}》的教学检测要求。每道题均须检验该页目标，sourcePageNumber 均填 ${focusPage}。` : '',
     '',
+    '有本节已确认蓝图时，knowledgePoint 填本题实际检测的蓝图知识点原名。无法核实时留空。不得用选择题代替实操作品。',
     '输出格式（严格 JSON，不要任何 markdown 包装）：',
     '{',
     '  "questions": [',

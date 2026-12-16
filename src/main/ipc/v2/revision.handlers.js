@@ -140,7 +140,7 @@ function register(ipcMain, getDeps) {
     if (p.mode === 'screenshot' && p.itemNumber != null) {
       if (!['quiz', 'homework'].includes(p.stage) || !Number.isSafeInteger(p.itemNumber)) throw Error('请指定有效题号或作业编号。');
       candidates = candidates.filter(item => item.path.some((part, index) =>
-        ['questions', 'assignments'].includes(part) && item.path[index + 1] === p.itemNumber - 1));
+        ['questions', 'assignments', 'tasks'].includes(part) && item.path[index + 1] === p.itemNumber - 1));
     }
     if (p.mode === 'screenshot' && !candidates.length) throw Error('当前范围没有可修改的正文，请核对位置。');
     const exact = batch && p.stage === 'ppt' && exactPptChange(instruction, candidates);
@@ -162,7 +162,8 @@ function register(ipcMain, getDeps) {
       const whole = /全部|整节|逐项|完整|全稿|全文|所有环节/.test(instruction);
       const alignment=graph.inspect(artifacts,p,blueprintEvidence);
       const result = await audit(client, {
-        alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice},
+        alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice,
+          tasks:alignment.fulfilment?.map(r=>({objective:r.title,status:r.state,criteria:!!r.withCriteria?.length}))},
         stage:p.stage, version:p.version, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
         notebookId:p.notebookId, lessonNumber:['schedule','report'].includes(p.stage)?undefined:p.lessonNumber,
         previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,

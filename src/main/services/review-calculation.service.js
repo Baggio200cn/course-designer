@@ -141,7 +141,7 @@ function timing(index,question,blue={}) {
   const blueLesson=Array.isArray(blue.lessons)?blue.lessons.find(l=>l&&Number(l.session||l.lessonNumber)===index.scope?.lesson):blue;
   const activities=blueLesson?.activities;
   const ready=blue.state==='ready'&&blueLesson&&Number.isSafeInteger(blueLesson.minutes)&&blueLesson.minutes>0;
-  const practiceKnown=ready&&activities?.length&&activities.every(a=>['explain','practice','review'].includes(a?.kind)&&Number.isSafeInteger(a.minutes)&&a.minutes>0);
+  const practiceKnown=ready&&activities?.length&&activities.every(a=>['explain','demonstrate','practice','review','buffer'].includes(a?.kind)&&Number.isSafeInteger(a.minutes)&&a.minutes>0);
   if(ready){
     goals.push([null,blueLesson.minutes,'总课时']);
     let msg='已确认蓝图总课时 '+blueLesson.minutes+'分钟';

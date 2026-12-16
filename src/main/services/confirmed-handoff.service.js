@@ -3,6 +3,13 @@ const crypto = require('node:crypto');
 const {version} = require('./artifact-revision.service');
 const {fingerprint} = require('./course-material-write.service');
 
+const {ranges}=require('./review-scope.service');
+const {getArtifactLessonNumber}=require('../v2/artifact-lesson');
+const {brief}=require('./lesson-requirements.service');
+function withinLesson(text,lesson,whole=false){
+  if(!lesson||typeof text!=='string')return text;
+  return ranges(text,{},{lesson},{allowUnmarked:!whole}).map(p=>p.text).join('\n');
+}
 const routes = {
   prep: ['course_context'], material: ['course_context'], blueprint: ['course_context'], schedule: ['course_context'],
   design: ['course_context','schedule_table'], ppt: ['course_context','schedule_table','design_doc'],
@@ -32,14 +39,14 @@ async function readHandoff(db, notebook, scope, request, history) {
     const courseWide = type === 'course_context' || type === 'schedule_table';
     if (!courseWide && !lesson) continue;
     const rows = await db.listArtifacts({notebookId:Number(scope.notebookId),type});
-    const row = rows.slice().sort((a,b)=>new Date(b.updatedAt||b.createdAt)-new Date(a.updatedAt||a.createdAt)||Number(b.id)-Number(a.id)).find(a => a.confirmed && !a.dirty && a.status !== 'deleted' &&
-      (courseWide || Number(a.metadata?.lessonNumber || a.metadata?.lessonContext?.lessonNumber ||
-        a.content?.lessonMeta?.lessonNumber || a.content?.lessonNumber) === lesson));
-    if (!row) continue;
+    const row = rows.filter(a=>a.status!=='deleted'&&
+        (courseWide||Number(getArtifactLessonNumber(a)||a.content?.lessonNumber)===lesson))
+      .sort((a,b)=>(Date.parse(b.updatedAt||b.createdAt)||0)-(Date.parse(a.updatedAt||a.createdAt)||0)||Number(b.id)-Number(a.id))[0];
+    if(!row?.confirmed||row.dirty||/draft|edited|stale|archived|review_needed/.test(row.status||''))continue;
     const content = row.content || {};
     const prep = content.preparationHandoff;
     if (type==='course_context' && prep?.fingerprint && prep.fingerprint!==materialVersion) continue;
-    let keep;
+    let keep,contract;
     if (type==='course_context') {
       const p = await require('./preparation-handoff.service').withConfirmedBody(db,scope.notebookId,row,prep) || content;
       // Only hand off the teacher-approved roles in scope. References are not facts.
@@ -52,26 +59,37 @@ async function readHandoff(db, notebook, scope, request, history) {
         const labels=require('./material-library.service').PURPOSE_TAGS.filter(t=>tags.includes(t.key)).map(t=>t.label);
         return [{name:String(source.name||'').slice(0,100),roles:source.background?'仅作行业背景':labels.join('、')}];
       });
-      keep = {practiceShare:practiceShare(p),goal:p.goal,boundaries:p.boundaries,audience:p.audience,totalHours:p.totalHours,
+      const multi=p.planMode==='course'&&p.totalHours>1&&p.hoursPerSession!==p.totalHours;
+      const scoped=withinLesson(p.materialDraft||'',lesson,multi);
+      keep = {practiceShare:practiceShare({...p,materialDraft:scoped}),goal:withinLesson(p.goal,lesson),boundaries:withinLesson(p.boundaries,lesson),audience:p.audience,totalHours:p.totalHours,
         minutesPerHour:p.minutesPerHour,hoursPerSession:p.hoursPerSession,
-        confirmedText:focusContext(p.materialDraft || '',request,history,scope.stage==='blueprint'?5000:2000),
+        confirmedText:focusContext(scoped,request,history,scope.stage==='blueprint'?5000:2000),
         ...(uses.length?{资料用途节选:uses.slice(0,12),适用资料数:uses.length}:{})};
     } else if(type==='schedule_table') {
       const select = items => (Array.isArray(items)?items:[]).filter(r=>!lesson || Number(r.session || r.lessonNumber)===lesson);
+      if(content.teachingPlan){
+        try{
+          const service=require('./teaching-plan-contract.service');
+          if(lesson){
+            contract=service.readLessonBlueprint(rows,notebook.courseMaterials||[],lesson)?.requirements;
+            if(!contract)continue;
+          }else if(!service.readCourseBlueprint(rows,notebook.courseMaterials||[]))continue;
+        }catch(error){if(!error.code)throw error;continue;}
+      }
       keep = {minutesPerHour:content.header?.minutesPerHour,totalHours:content.header?.totalHours,schedule:select(content.schedule),lessons:select(content.teachingPlan?.lessons)};
     } else {
       // Read teacher-facing text only. Never carry image payloads or internal metadata.
-      keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:f.text}));
+      keep = require('./artifact-revision.service').fields(content).map(f=>({path:f.path,text:withinLesson(f.text,lesson)})).filter(f=>f.text);
     }
     const skill = type==='course_context' ? require('./teaching-skill.service').forStage(prep?.teachingSkill,scope.stage) : null;
     const constraints = type==='schedule_table' && lesson ? (keep.lessons||[]).map(l=>({
       session:l.session,minutes:l.minutes,practiceMinutes:(l.activities||[]).filter(a=>a.kind==='practice').reduce((n,a)=>n+a.minutes,0),
       requiredEvidence:(l.activities||[]).filter(a=>a.evidence).map(a=>a.evidence)
     })) : [];
-    records.push({...(constraints.length?{keep:constraints}:{}),...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
+    records.push({...(contract?{requirements:brief(contract),requirementsRevision:contract.digest}:{}),...(constraints.length?{keep:constraints}:{}),...(skill?{teachingSkill:skill}:{}),type,label:names[type],id:row.id,version:contract?.version||version(row),excerpt:focusContext(keep,request,history,type==='course_context' && scope.stage==='blueprint'?12000:3500)});
   }
   const key=crypto.createHash('sha256').update(JSON.stringify([scope.notebookId,scope.stage,lesson,Number(scope.pageNumber)||null,materialVersion,
-    records.map(r=>[r.type,r.id,r.version])])).digest('hex');
+    records.map(r=>[r.type,r.id,r.version,r.requirementsRevision])])).digest('hex');
   return {key,records};
 }
 module.exports={readHandoff};

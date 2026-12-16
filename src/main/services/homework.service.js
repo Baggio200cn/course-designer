@@ -78,6 +78,7 @@ async function generateHomeworkFromLecture({ aiClient, lessonMeta = {}, pptPages
     '6. ❌ 严禁编造 PPT 和讲稿没出现的事实。',
     '7. ❌ 严禁出"广州纺校 / 周老师"等专属信息（除非 PPT 出现）。',
     '',
+    '有本节已确认蓝图时，knowledgePoints 逐条填本项实际检测的蓝图知识点原名。实操目标要在 description 和 deliverables 中明确学生动手任务、作品或过程记录，并在 evaluationCriteria 中列出对应标准。无法核实归属时留空。',
     '输出格式（严格 JSON）：',
     '{',
     '  "tasks": [',
