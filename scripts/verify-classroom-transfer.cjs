@@ -115,7 +115,33 @@ async function test(){
   const two={...scope,lessonNumber:2};
   const outcome=async()=> (await read(two)).alignment.fulfilment[0];
   ok('Actual normalized choice-only quiz leaves skill evidence missing',(await outcome()).state==='missing');
-  const hw=await db.createArtifact(savedArtifact(base,'homework','homework_set',homework.homeworkSet,2));
+  // The first normalized example has a real sample, but no process video
+  // and no check that the selected stitch is suitable for this fabric.
+  const deliveryChecks=[];
+  const clothing=homework.homeworkSet.tasks[0];
+  const evidenceText='每名学员交回自己缝制的样衣和缝制过程录像。';
+  const evaluationCriteria=['针法适合面料','走针均匀','尺寸合适'];
+  async function checkCombination(id,video,rubric){
+    const source=!video&&!rubric?homework:
+      await service('homework').generateHomeworkFromLecture({...input,options:{taskCount:1},aiClient:mock({tasks:[
+        {...clothing,...(video?{deliverables:evidenceText}:{}),...(rubric?{evaluationCriteria}:{})}
+      ]})});
+    assert(source.success,source.error);
+    const item=await db.createArtifact(savedArtifact(base,'homework','homework_set',source.homeworkSet,2));
+    const actual=await outcome();
+    assert.equal(actual.state,'linked');
+    assert.deepEqual(actual.units,[item.id+'/tasks/1']);
+    assert.equal(!!actual.deliveryReason,!video,id+' video');
+    assert.equal(!!actual.criteriaReason,!rubric,id+' criterion');
+    assert.deepEqual(actual.withCriteria,video&&rubric?[item.id+'/tasks/1']:[]);
+    deliveryChecks.push({id,video,rubric,complete:!!actual.withCriteria.length,
+      delivery:actual.deliveryReason,criterion:actual.criteriaReason});
+    return item;
+  }
+  await checkCombination('original-partial',false,false);
+  await checkCombination('added-video',true,false);
+  await checkCombination('added-criterion',false,true);
+  const hw=await checkCombination('complete',true,true);
   const actual=await outcome();
   ok('Homework deliverables and evaluationCriteria linked by a unique approved point',
     actual.state==='linked'&&actual.withCriteria.includes(hw.id+'/tasks/1'));
@@ -182,7 +208,7 @@ async function test(){
   assert.deepEqual(after,before);
   ok('Both original lesson records and preparation remained unchanged',
     await current()===view.version&&after.every((a,i)=>version(a)===version(before[i])));
-  console.log(JSON.stringify({checks,trace,providerCalls,web,insertMatchesRead,reply:result.data.reply,mode:'offline-fixture'},null,2));
+  console.log(JSON.stringify({checks,deliveryChecks,trace,providerCalls,web,insertMatchesRead,reply:result.data.reply,mode:'offline-fixture'},null,2));
 }
 test().catch(async e=>{console.error(e);console.error(JSON.stringify({checks,trace}));
   if(page)console.error((await page.locator('body').innerText()).slice(0,1600));process.exitCode=1;
