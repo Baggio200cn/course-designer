@@ -38,4 +38,4 @@ async function workspace(){
   `);
   return uiCode;
 }
-module.exports={workspace,web};
+module.exports={compile,workspace,web};
