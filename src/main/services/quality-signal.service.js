@@ -14,12 +14,13 @@ function signal(kind,stage,write=console.warn){
   try{write('[course-check] '+kind+' '+stage);return true;}catch{return false;}
 }
 function classify(error){
+  if(error?.kind==='calculation_error')return 'calculation_error';
   const text=String(error?.message||'');
   if(/只读审核不能写入|本轮只审核|候选与已审核|越权|仅允许只读/.test(text))return 'unauthorized_edit';
   if(/未能核对写入|草稿已被替换|保存状态待核|确认状态待核/.test(text))return 'write_unverified';
   if(/没有收到可阅读的审核答复|草稿格式有误|回复结构不完整/.test(text))return 'audit_format';
   if(/正文已变化|本轮依据有变化|处理期间|方案、保留项|资料发生变化|上游依据发生变化/.test(text))return 'scope_conflict';
-  if(error?.code==='CONTENT_LOSS'||error?.code==='EDIT_INCOMPLETE'||/正文没有变化/.test(text))return 'unfulfilled';
+  if(error?.kind==='unfulfilled'||error?.code==='CONTENT_LOSS'||error?.code==='EDIT_INCOMPLETE'||/正文没有变化/.test(text))return 'unfulfilled';
   return null;
 }
 module.exports={catalog,signal,classify};

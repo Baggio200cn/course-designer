@@ -128,7 +128,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
     // Preserve a plain acknowledgement in the chat, but do not count it as proof of a review.
     return {reply,checks:[{id:1,topics:[],pendingItems:1,results:[]}],issues:['answer_missing'],pending:1};
   }
-  let pending=0,math;
+  let pending=0,math,clock;
   const topics=[...new Set(requests.flatMap(r=>r.topics))].filter(t=>Object.hasOwn(checks,t));
   const repaired=runBounded(topics.map(id=>({id})),({id},attempt)=>{
     const fact=review(index,id);
@@ -155,6 +155,7 @@ function render({index,blue,instruction,previousAnswer,reply}) {
       if(topic==='来源对照')continue;
       if(topic==='时长'){
         const summary=timing(index,r.requirement,blue);
+        clock=summary;
         lines.push(...summary.lines);
         if(summary.conflict)issues.add('calculation_error');
         if(!summary.complete||summary.conflict)pending++;
@@ -200,11 +201,23 @@ function render({index,blue,instruction,previousAnswer,reply}) {
     groups.push({r,lines,results,pendingItems:pending-previousPending});
   }
   const summary=()=>{
-    const all=[...verified.values()];
+    const rows=math?.caseChecks||[];
+    const all=[...verified.values()].filter(f=>!rows.length||f.topic!=='教师答案');
     const known=all.filter(f=>f.status==='已写入').map(f=>f.topic);
     const partial=all.filter(f=>f.source.includes('current')&&f.status!=='已写入'&&!f.conflict).map(f=>f.topic);
     const upper=all.filter(f=>!f.source.includes('current')&&f.source.length).map(f=>f.topic);
     const open=all.filter(f=>f.conflict||!f.source.length).map(f=>f.topic);
+    if(clock){
+      if(clock.conflict||!clock.complete)open.push('环节时长与实操占比');
+      else known.push('总时长'+clock.total+'分钟，实操'+clock.practice+'分钟');
+    }
+    for(const row of rows){
+      const name='成功'+row.successes+'次的教师答案';
+      if(row.status==='written')known.push(name);
+      else if(row.status==='upstream')upper.push(name+'（'+row.upstream.map(s=>names[s]).join('、')+'）');
+      else if(row.status==='conflict')open.push(name+'存在冲突');
+      else (row.current.givens||row.current.perCall||row.current.perSuccess?partial:open).push(name);
+    }
     return ['正文有据：'+(known.join('、')||'待核')+'。',...(partial.length?['部分有据，完整性待核：'+partial.join('、')+'。']:[]),'上游有据，正文尚待核实：'+(upper.join('、')||'暂无独立结论')+'。',
       '证据不足或冲突：'+(open.join('、')||'未发现明确冲突')+'。未检出不能证明缺失。'];
   };

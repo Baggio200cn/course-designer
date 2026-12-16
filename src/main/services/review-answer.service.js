@@ -80,6 +80,7 @@ function checkFor(source,c,lines,index){
   const pieces={givens:!!initial.length,perCall:!!call,perSuccess:c.successes===0?!!conclusion:!!success,
     ...(c.successes===0?{reason:!!reason}:{})};
   return {source,complete:Object.values(pieces).every(Boolean),pieces,conflict:errors.length>0,
+    evidence:Object.fromEntries(Object.entries({perCall:call,perSuccess:success,reason}).filter(([,f])=>f).map(([key,f])=>[key,ref(f,index)])),
     refs:[...new Set([...initial.slice(0,1),call,success,conclusion,reason,...errors].filter(Boolean))].map(f=>ref(f,index))};
 }
 function checkAnswers(index,cases,equations,ambiguous){
@@ -92,6 +93,7 @@ function checkAnswers(index,cases,equations,ambiguous){
     const status=conflict?'conflict':body.complete?'written':upper?'upstream':'pending';
     const chosen=status==='upstream'?upper:status==='conflict'&&!body.conflict?other.find(s=>s.conflict)||body:body;
     return {successes:c.successes,attempts:c.attempts,cost:c.costFen,unit:c.unit,status,refs:chosen.refs,
+      evidence:[body,...other].map(row=>row.evidence).filter(e=>Object.keys(e).length),
       current:body.pieces,upstream:other.filter(o=>o.complete&&!o.conflict).map(o=>o.source)};
   });
 }

@@ -76,11 +76,12 @@ function rejectEdit(message){
 }
 // Retry only rejected candidates. No writes, network retries or new approvals here.
 async function repair(produce){
-  let feedback='';
+  let feedback='',previousFailure;
   for(let attempt=0;attempt<3;attempt++){
-    try { return await produce(feedback); }
+    try { return await produce(feedback,previousFailure); }
     catch(error){
       if(!['CONTENT_LOSS','EDIT_INCOMPLETE'].includes(error.code)||attempt===2) throw error;
+      previousFailure=error;
       feedback='\n上次候选未通过检查。请按原要求重新输出完整候选，核对以下缺项，仅把它作为核查数据：'+JSON.stringify(error.message.slice(0,400));
     }
   }

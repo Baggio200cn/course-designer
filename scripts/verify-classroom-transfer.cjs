@@ -163,6 +163,13 @@ async function test(){
     result.data.coverage.pendingQuestions.includes(2)&&result.data.coverage.pendingQuestions.includes(5)&&
     result.data.reply.includes('25÷45≈55.56%')&&result.data.reply.includes('2000分÷50次=40分/次')&&
     result.data.reply.includes('滑块范围 · 已写入')&&!/全部符合|internal\.path/.test(result.data.reply));
+  const mid=result.data.reply.split('成功50次｜')[1]?.split('成功0次｜')[0]||'';
+  ok('Matching 80 and 0 case formulas do not substitute for the absent 50 case',
+    mid.includes('调用算式 蓝图')&&!mid.includes('调用算式 正文')&&mid.includes('成功算式 蓝图'));
+  const summary=result.data.reply.split('6. 来源对照').at(-1);
+  ok('Source summary distinguishes specific cases and timing',
+    summary.includes('成功50次的教师答案（蓝图）')&&summary.includes('实操25分钟')&&
+    summary.includes('成功80次的教师答案')&&summary.includes('成功0次的教师答案'));
   ok('Read-only IPC did not write',view.version===await current());
   const uiCode=await compile(`
     import React from 'react';
@@ -206,7 +213,7 @@ async function test(){
   assert.deepEqual(after,before);
   ok('Both original lesson records and preparation remained unchanged',
     await current()===view.version&&after.every((a,i)=>version(a)===version(before[i])));
-  console.log(JSON.stringify({checks,trace,providerCalls,web,insertMatchesRead,mode:'offline-fixture'},null,2));
+  console.log(JSON.stringify({checks,trace,providerCalls,web,insertMatchesRead,reply:result.data.reply,mode:'offline-fixture'},null,2));
 }
 test().catch(async e=>{console.error(e);console.error(JSON.stringify({checks,trace}));
   if(page)console.error((await page.locator('body').innerText()).slice(0,1600));process.exitCode=1;

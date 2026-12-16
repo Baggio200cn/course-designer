@@ -140,7 +140,7 @@ function register(ipcMain, getDeps) {
             content: String(priorSuggestion.content || '').slice(0, 1200),
             method: String(priorSuggestion.method || '').slice(0, 1200)
           } : null, instruction: instruction.trim() };
-        const guard=require('../../../shared/teaching-preservation');
+        const guard=require('../../services/revision-constraints.service');
         const proposal=await guard.repair(async feedback=>{
           const raw = await createAiClientByConfig(config).chatJson({
             systemPrompt: '为教师拟一节课的进度表修改。只调整所选课次的教学内容和授课方式。有 priorSuggestion 时按新意见修订这份未采用的建议，不把它当事实或已确认安排。保留时长、课次、已确认依据及知识边界。返回 JSON，只含 content、method、reason。若教师想改课时、课次或必学范围，保留原值并在 reason 解释需先核对方案。不得补造资料和结果。'+feedback,

@@ -73,7 +73,7 @@ function calculationReport(index,blue) {
   if(unsupported)lines.push('有未支持的单位、数字或复合表达，无法完整复算，待核。');
   if(invalid.length)lines.push('错误示例仅供纠错，不作为教师答案。'+index.citation(invalid[0]));
   const seen=new Set(),printed=new Set();
-  for(const c of cases){
+  for(const [i,c] of cases.entries()){
     const total=c.costFen+c.unit;
     const divide=(b,n)=>n===null?'不可计算（成功次数为零，除数不能为零）':
       total+'÷'+b+'次'+(n===Number(form(n))?'=':'≈')+form(n)+c.unit+'/次';
@@ -82,14 +82,12 @@ function calculationReport(index,blue) {
     lines.push('系统复算：每次调用成本 '+divide(c.attempts,c.perCall)+'，每次成功成本 '+divide(c.successes,c.perSuccess)+'。');
     const answers=equations.filter(eq=>eq.op==='÷'&&eq.a===c.costFen&&eq.u===c.unit&&eq.v==='次'&&
       eq.given!==undefined&&!eq.mismatch&&eq.ref.role!=='目标'&&eq.ref.role!=='题干');
-    const where=b=>{
-      const refs=answers.filter(e=>e.b===b).map(e=>e.ref);
-      return describeSources(refs);
-    };
-    const zero=index.fragments.filter(f=>/除数(?:为|是|不能为)(?:0|零)|不能作除数|分母(?:为|是|不能为)(?:0|零)/.test(tidy(f.quote))&&!wrong(f));
-    lines.push('原文对照：调用算式 '+where(c.attempts)+'，'+(c.successes===0?
-      '零成功原因 '+describeSources(zero):
-      '成功算式 '+where(c.successes))+'。');
+    // Reuse the same scoped cells that determine completeness. Identical
+    // divisors in a different case are not evidence for this answer.
+    const where=role=>describeSources(caseChecks[i].evidence.map(e=>e[role]).filter(Boolean));
+    lines.push('教师答案原文对照：调用算式 '+where('perCall')+'，'+(c.successes===0?
+      '零成功原因 '+where('reason'):
+      '成功算式 '+where('perSuccess'))+'。');
     for(const eq of answers)if(!eq.conversion&&[c.attempts,c.successes].includes(eq.b))seen.add(eq);
   }
   if(cases.length)lines.push('系统复算只用于核对。条件、算式与教师答案分别取证，复算结果不代表原稿已写入。');
@@ -100,7 +98,7 @@ function calculationReport(index,blue) {
     const key=JSON.stringify([eq.expr,eq.mismatch,eq.given,eq.unitConflict]);
     if(printed.has(key))continue;
     printed.add(key);
-    const notice=eq.unitUnknown?'单位待核，请核对原式的单位和分母。':eq.unitConflict?'算式单位或换算结果冲突，请核对。':eq.mismatch?'算式冲突，请核对。':'';
+    const notice=eq.unitUnverified?'等号左侧未注明单位，只核算数值，单位待核。':eq.unitUnknown?'单位待核，请核对原式的单位和分母。':eq.unitConflict?'算式单位或换算结果冲突，请核对。':eq.mismatch?'算式冲突，请核对。':'';
     const conversion=eq.conversion?'，换算为 '+eq.conversion:'';
     lines.push(notice+'系统复算：'+eq.expr+conversion+'。'+index.citation(eq.ref,/[÷×+−\-]/));
   }

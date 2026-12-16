@@ -110,7 +110,7 @@ async function converse(args, approvalId, reviewNarration) {
   if (pending.reviewed) edits=pending.reviewed.map(r=>({id:r.shotId,field:'narration',value:r.text}));
   else {
     await runtime.progress?.({phase:'model',text:'正在按已确认的理解修改草稿'});
-    const guard=require('../../shared/teaching-preservation');
+    const guard=require('./revision-constraints.service');
     const accepted=await guard.repair(async feedback=>{
       const response=await json(client,'你是教学视频编辑。按已确认的教师理解逐项返回 JSON {edits:[{id,field,value}]}。每个授权字段恰好一次，value 是完整新文字。全局要求落实至每一处，重点镜头内的首尾状态及动作衔接必须明确。保留教学事实及无关内容。'+feedback, {...context,request:pending.request,understanding:pending.summary,targets},14000);
       const entries=response.edits;
@@ -132,7 +132,7 @@ async function converse(args, approvalId, reviewNarration) {
     if(!allowed.delete(id+'/'+field) || typeof value!=='string' || !value.trim() || value.length>(field==='prompt'?3000:2000)) throw Error('修改结果与确认范围不符，原稿已保留。');
     const dest=id?next.shots.find(s=>s.id===id):next;
     if(dest[field]!==value.trim()) diff.push({label:(id?'第'+id+'镜':'')+labels[field],before:dest[field],after:value.trim()});
-    require('../../shared/teaching-preservation').protect(dest[field],value,pending.request);
+    require('./revision-constraints.service').protect(dest[field],value,pending.request);
     dest[field]=value.trim();
   }
   if(!diff.length) return replyOnly('核对后，这些内容与当前稿相同。',null);

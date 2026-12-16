@@ -1,4 +1,5 @@
 'use strict';
+const constraints=require('./revision-constraints.service');
 const guard = require('../../shared/teaching-preservation');
 // One logical request. Do not retry transport errors (the provider may already have billed it).
 // The ceiling is reserved up front for each attempt. No cost-sensitive retry without a firm quote.
@@ -19,7 +20,7 @@ function allowance({clock=Date.now,ms=120000,rounds=3,tokens=24000,feeLimit=null
     finish(){if(clock()>=end)stop('候选结果已超时');}
   };
 }
-async function request(client,systemPrompt,input,parse,assertBody,limits) {
+async function request(client,systemPrompt,input,parse,assertBody,limits,paths=[]) {
   const original=JSON.parse(input);
   const locked=new Map(),unresolved=new Map(),pending=new Set();
   const budget=allowance(limits);
@@ -51,7 +52,7 @@ async function request(client,systemPrompt,input,parse,assertBody,limits) {
       }
       const broken=new Map(unresolved);
       for(const row of safe){
-        try{guard.protect(original.fields[row.id].text,row.text,original.instruction);broken.delete(row.id);}
+        try{constraints.protect(original.fields[row.id].text,row.text,original.instruction,original.blueprintEvidence,paths[row.id]);broken.delete(row.id);}
         catch(e){if(e.code!=='CONTENT_LOSS')throw e;broken.set(row.id,e.message);}
       }
       if(broken.size){
@@ -64,7 +65,7 @@ async function request(client,systemPrompt,input,parse,assertBody,limits) {
       }
       const full=[...locked.values(),...safe].sort((a,b)=>a.id-b.id);
       if(full.length>40)throw Error('修改超过40处，请缩小范围');
-      for(const {id,text} of full)guard.protect(original.fields[id].text,text,original.instruction);
+      for(const {id,text} of full)constraints.protect(original.fields[id].text,text,original.instruction,original.blueprintEvidence,paths[id]);
       guard.checkRequest(original.instruction,full.map(x=>x.text));
       return {changes:full,pending:[...new Set([...pending,...draft.pending])]};
     }catch(error){

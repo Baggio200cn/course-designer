@@ -100,9 +100,13 @@ function arithmetic(text) {
     const {q,unit}=result,n=value(q);
     if(n!==null&&(!Number.isSafeInteger(Math.trunc(n))||n!==0&&Number(form(n))===0))continue;
     const displayed=n===null?'不可计算，除数不能为零':form(n)+unit;
-    const checked=compare(unit,unitGiven,q,given);
+    // A worksheet may put the unit only after the answer. The arithmetic is
+    // verifiable, but the bare operands cannot attest to the unit.
+    const unitUnverified=!x.u&&!y.u&&unitGiven&&unitGiven.split('/').length<=2&&
+      unitGiven.split('/').every(k=>Object.hasOwn(units,k));
+    const checked=compare(unit,unitUnverified?undefined:unitGiven,q,given);
     found.push({...base,n,expr:left+op+right+(n!==null&&Number(form(n))!==n?'≈':'=')+displayed,
-      mismatch:!!checked.mismatch,unitConflict:!!checked.unitConflict,unitUnknown:checked.unitUnknown,conversion:checked.conversion});
+      mismatch:!!checked.mismatch,unitConflict:!!checked.unitConflict,unitUnknown:checked.unitUnknown,...(unitUnverified?{unitUnverified:true}:{}),conversion:checked.conversion});
   }
   return found;
 }
@@ -114,6 +118,6 @@ function incomplete(text,parsed) {
     if(/[-−]/.test(m[0])&&!/^[^，、。；,;]*=/.test(text.slice(m.index)))return false;
     return true;
   });
-  return operators.length>parsed.length||parsed.some(e=>e.unitUnknown);
+  return operators.length>parsed.length||parsed.some(e=>e.unitUnknown||e.unitUnverified);
 }
 module.exports={form,arithmetic,incomplete,writtenExpression};

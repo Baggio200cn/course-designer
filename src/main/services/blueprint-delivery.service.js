@@ -1,6 +1,6 @@
 'use strict';
 const {isDeepStrictEqual}=require('node:util');
-const guard=require('../../shared/teaching-preservation');
+const guard=require('./revision-constraints.service');
 const lab=require('./learning-lab.service');
 const {version}=require('./artifact-revision.service');
 const prep=require('./preparation-handoff.service');

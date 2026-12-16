@@ -303,7 +303,7 @@ function register(ipcMain, getDeps) {
       const request = service.makeRequest({ editing, tasks, lecture, ppt, instruction, history:payload.history });
       const approved=payload.candidate&&review.approve('homework',payload,lecture,ppt);
       const ai = approved?null:await createAiClient(payload);
-      const guard=require('../../../shared/teaching-preservation');
+      const guard=require('../../services/revision-constraints.service');
       const {reply,response,updated}=await guard.repair(async feedback=>{
         const raw = approved?{reply:'已读回修改后的草稿，待教师确认。',changes:approved}:await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
         if (ai?.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前作业已保留。');

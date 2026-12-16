@@ -605,7 +605,7 @@ function register(ipcMain, getDeps) {
           }
           const leaked = leakedSections(currentScript, newScript);
           if (!leaked.length) {
-            const guard=require('../../../shared/teaching-preservation');
+            const guard=require('../../services/revision-constraints.service');
             try {
               if(String(newScript||'').trim()===currentScript.trim()) guard.rejectEdit('讲稿没有实际改动');
               guard.protect(currentScript,newScript,instruction);
@@ -635,7 +635,7 @@ function register(ipcMain, getDeps) {
       newScript = String(newScript || '').trim();
       if (newScript.length < 200) return { success: false, error: 'AI 返回的 patch 过短' };
       { const lfx = require('../../../shared/lecture-format'); if (lfx.isTopicLecture(currentScript)) newScript = lfx.toReaderVersion(newScript); }   // 2026-10-04 新标注归文末
-      require('../../../shared/teaching-preservation').protect(currentScript,newScript,instruction);
+      require('../../services/revision-constraints.service').protect(currentScript,newScript,instruction);
       const pageOrder = require('../../services/lecture-topic.service').auditPageOrder(newScript, preparation.outline);
 
       return {

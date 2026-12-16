@@ -1,4 +1,4 @@
-const preserve=require('../../shared/teaching-preservation');
+const preserve=require('./revision-constraints.service');
 'use strict';
 
 const { fingerprint, withNotebookLock, replace } = require('./course-material-write.service');
@@ -181,6 +181,7 @@ async function generatePreparation(client, options, message, base) {
       if (!clean(data?.reply,1500)) issues.push('回复 reply');
       if (typeof data?.materialDraft==='string' && data.materialDraft.trim().length>5000) issues.push('正文需精简到5000字以内');
       if (!issues.length) {
+        preserve.protect(input.previousMaterialDraft||'',data.materialDraft||'',message);
         prepFields(data.draft,base);
         return data;
       }
@@ -434,8 +435,8 @@ async function blueprint(c, message, previous, deps) {
     const after=protectedItems(plan);
     if(protectedItems(before).some(x=>!after.some(y=>require('node:util').isDeepStrictEqual(x,y))))
       preserve.rejectEdit('重排会改变原教师答案、实验或教学假设，请改为局部增补或回到备课稿修订');
-    preserve.protect(before.lessons,plan.lessons,message);
   }
+  preserve.protect(before?.lessons||[],plan.lessons,message);
   const requested=delivery.wants(message);
   const activities=plan.lessons.flatMap(l=>l.activities);
   if(requested.experiment&&!activities.some(a=>a.experiment))preserve.rejectEdit('未交付实验设计');
