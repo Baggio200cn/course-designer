@@ -12,7 +12,31 @@ const db=Pg.fromTenant('isolated-review-entry');
 const ws=require('../src/main/services/workspace-dir.service');
 const {version}=require('../src/main/services/artifact-revision.service');
 const provider=require('../src/main/api/provider-config');
-const {build}=require('esbuild');
+// Match the product bundle by default. The alternate build is diagnostic only.
+const web=!process.argv.includes('--esbuild');
+async function compile(contents){
+  const root=path.resolve(__dirname,'..');
+  if(!web){
+    const bundle=await require('esbuild').build({stdin:{resolveDir:root,loader:'jsx',contents},bundle:true,write:false,
+      loader:{'.css':'empty','.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
+    return bundle.outputFiles[0].text;
+  }
+  // Use the product's actual CommonJS allowlist, not esbuild's automatic
+  // CJS conversion. Only the HTML bootstrap and external API are replaced.
+  const {build,normalizePath}=await import('vite');
+  const entry=normalizePath(path.join(root,'review-offline-test.jsx'));
+  const bundle=await build({
+    configFile:path.join(root,'vite.config.web.cjs'),mode:'production',logLevel:'error',
+    plugins:[{name:'review-test-entry',enforce:'pre',
+      resolveId(id){if(normalizePath(id)===entry)return entry;},
+      load(id){if(id===entry)return contents;}
+    }],
+    build:{write:false,copyPublicDir:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true}}}
+  });
+  const entryChunk=bundle.output.find(x=>x.isEntry);
+  assert(entryChunk&&!entryChunk.imports.length);
+  return entryChunk.code;
+}
 const {chromium}=require('playwright-core');
 const api=new Map(),ipc={handle:(k,v)=>api.set(k,v)},deps=()=>({db});
 const prefix='第一行文字。\r\n\r\n',suffix='\r\n\r\n最后强调落笔方向。',middle='原有讲课内容保持不变。';
@@ -67,14 +91,14 @@ async function main(){
   assert.equal(drafted.length,0);
   assert.equal(checks.length,1);
   assert.equal(version(await fresh()),base);
-  const bundle=await build({stdin:{resolveDir:path.resolve(__dirname,'..'),loader:'jsx',contents:`
+  const bundle=await compile(`
     import React from 'react';
     import {createRoot} from 'react-dom/client';
     import Revision from './src/renderer/src/v2/workbench/RevisionReview.jsx';
     const api=Object.fromEntries(['revisionRead','revisionSuggest','revisionApply','understandTeacherRequest'].map(name=>
       [name+'V2',async p=>window.invokeFixture(name,p)]));
     createRoot(document.getElementById('root')).render(<Revision embedded api={api} {...window.testScope}/>);
-  `},bundle:true,write:false,loader:{'.css':'empty','.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
+  `);
   browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   page=await browser.newPage();
   page.setDefaultTimeout(6500);
@@ -90,7 +114,9 @@ async function main(){
     if(name==='revisionApply')applied=r;
     return r;
   });
-  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  const errors=[];
+  page.on('pageerror',error=>{errors.push(error.message);console.error('UI error',error.message);});
+  await page.addScriptTag({content:bundle,type:'module'});
   const button=name=>page.getByRole('button',{name,exact:true});
   const field=page.locator('.revision-columns aside textarea').first();
   await page.locator('.revision-location').filter({hasText:middle}).waitFor();
@@ -128,7 +154,8 @@ async function main(){
   assert.equal(version(await fresh()),version(saved));
   assert.equal(await page.locator('.revision-location').filter({hasText:edit}).count(),1);
   checks.push('Adopted second paragraph only. Preserved CRLF, first, last, duration and title; stale proposal blocked.');
-  console.log(JSON.stringify({local:true,controlledProvider:true,checks,trace},null,2));
+  assert.deepEqual(errors,[]);
+  console.log(JSON.stringify({local:true,controlledProvider:true,web,checks,trace},null,2));
 }
 main().catch(async e=>{console.error(e);console.error(JSON.stringify({checks,trace}));
   if(page)console.error((await page.locator('body').innerText()).slice(-650));
