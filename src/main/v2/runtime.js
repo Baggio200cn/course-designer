@@ -673,7 +673,7 @@ function createV2Runtime(deps = {}) {
           await syncWorkflowStageAvailability?.(notebookId, { preferredStage: 'lecture' });   // 2026-08-08 单节确认只解锁不跳转
           // v4.3.3 Codex #5：上游 lecture 改 → 下游 quiz/homework/video/report 标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
-            try { await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed'); } catch (_) {}
+            try { await db.markDownstreamDirty(notebookId, 'lecture', 'lecture-confirmed', require('../services/lesson-evidence-graph.service').scopeFor(finalArtifact)); } catch (_) {}
           }
           await patchCourseProject(notebookId, {
             dirty: false,
@@ -1168,7 +1168,7 @@ function createV2Runtime(deps = {}) {
           } catch (e) { console.warn('[auto-archive] ppt 触发失败：' + e.message); }
           // v4.3.3 Codex #5：上游 ppt 改 → 下游 lecture/quiz/homework/video/report 全标 dirty
           if (typeof db.markDownstreamDirty === 'function') {
-            try { await db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed'); } catch (_) {}
+            try { await db.markDownstreamDirty(notebookId, 'ppt', 'ppt-confirmed', require('../services/lesson-evidence-graph.service').scopeFor(outlineArtifact)); } catch (_) {}
           }
           await patchCourseProject(notebookId, {
             dirty: false,

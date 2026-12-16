@@ -313,7 +313,7 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 video 改 → 下游 report 标 dirty
       if (typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, 'video', 'video-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'video', 'video-confirmed', require('../../services/lesson-evidence-graph.service').scopeFor(current)); } catch (_) {}
       }
 
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，

@@ -134,14 +134,28 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '没有通过质检的产物可确认（⚠/❌ 的请逐份查看后单独处理）' };
       }
 
-      for (const i of okItems) {
-        await db.updateArtifact(Number(i.artifactId), {
-          confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-        });
-      }
-      if (typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, stage, stage + '-batch-confirmed'); } catch (_) { /* ignore */ }
-      }
+      const execution=require('../../services/teacher-execution.service');
+      const graph=require('../../services/lesson-evidence-graph.service');
+      const revision=require('../../services/artifact-revision.service');
+      const targets=okItems.map(i=>artifacts.find(a=>Number(a.id)===Number(i.artifactId)));
+      if(targets.some(a=>!a||a.status==='deleted'||Number(a.notebookId)!==notebookId||a.stage!==stage))
+        throw Error('待确认成果与当前课程不符，请重新核对。');
+      await execution.serialize(db,notebookId,async()=>{
+        const changed=targets.filter(a=>!a.confirmed);
+        for(const a of changed){
+          const now=await db.getArtifactById(a.id);
+          if(!now||revision.version(now)!==revision.version(a))throw Error('成果已更新，请核对最新版本。');
+        }
+        if(changed.length && typeof db.markDownstreamDirty === 'function'){
+          const scopes=changed.map(graph.scopeFor);
+          await db.markDownstreamDirty(notebookId,stage,stage+'-batch-confirmed',scopes.some(s=>!s)?null:[...new Set(scopes.flat())]);
+        }
+        for(const a of changed){
+          await db.updateArtifact(a.id,{confirmed:true,status:'confirmed',confirmedAt:new Date().toISOString()},{expectedRevision:revision.version(a)});
+          const saved=await db.getArtifactById(a.id);
+          if(!saved?.confirmed || execution.hash(saved.content)!==execution.hash(a.content))throw Error('确认状态待核，请刷新课程。');
+        }
+      });
 
       // 下一阶段按 contracts 的阶段序推（不各处硬编码 design→ppt）
       let nextStage = null;

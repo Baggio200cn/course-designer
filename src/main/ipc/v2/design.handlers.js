@@ -546,7 +546,7 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 design 改 → 下游 ppt 起整链标 dirty
       if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed', require('../../services/lesson-evidence-graph.service').scopeFor(existing)); } catch (_) {}
       }
 
       // 2026-08-06：与 v2:confirmSchedule 同一个漏洞——确认后从不重算持久化的

@@ -154,9 +154,10 @@ async function reviewSources(db, { notebookId, artifactId, sourceReview }) {
       // Preserve prior evidence choices but start their revision baselines from the current schedule.
       metadata.lessonSourceReviews = Object.fromEntries(Object.entries(metadata.lessonSourceReviews || {}).map(([n,r])=>[n,{...r,bindingVersion:null}]));
     }
-    const changed = updatedPoints.some((p,i)=>p.source?.materialId !== originals[i].source?.materialId ||
-      p.source?.chunkHash !== originals[i].source?.chunkHash || p.source?.locator !== originals[i].source?.locator);
-    const sourceRecord = {reviewedAt:new Date().toISOString(),fromVersion:current.version,sourceFingerprint:current.sourceFingerprint,
+    const changedIds = updatedPoints.filter((p,i)=>p.source?.materialId !== originals[i].source?.materialId ||
+      p.source?.chunkHash !== originals[i].source?.chunkHash || p.source?.locator !== originals[i].source?.locator).map(p=>p.id);
+    const changed=changedIds.length>0;
+    const sourceRecord = {changedPointIds:changedIds,reviewedAt:new Date().toISOString(),fromVersion:current.version,sourceFingerprint:current.sourceFingerprint,
       bindingVersion:changed ? require('./material-version.service').revision([oldVersion,session,updatedPoints.map(p=>p.source)]) : oldVersion,
       sources:updatedPoints.filter(p => p.sourceKind === 'material').map(p=>({pointKey:pointKey(plan.points.find(base=>base.id===p.id)),materialName:p.sourceName,source:p.source}))};
     metadata.lessonSourceReviews = {...metadata.lessonSourceReviews,[session]:sourceRecord};

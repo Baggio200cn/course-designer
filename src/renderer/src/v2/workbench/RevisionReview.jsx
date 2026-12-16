@@ -239,6 +239,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
             {data?.alignment?.minutes && <section className="review-phase">
               <strong>蓝图安排 · 实操 {data.alignment.practice} / {data.alignment.minutes} 分钟</strong>
               {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
+              {!!data.alignment.impact?.items?.length && <p>本次资料变更关联 {data.alignment.impact.items.map(u=>u.label).join('、')}。请优先复核，原稿保持不变。</p>}
               {!!data.alignment.unknown.length && <details><summary>需核对的关联（{data.alignment.unknown.length}）</summary>
                 {data.alignment.unknown.map(item=><p key={item}>{item}</p>)}</details>}
             </section>}
