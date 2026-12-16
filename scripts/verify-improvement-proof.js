@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {prove,checkResult,status}=require('./evals/improvement-proof');
+const sample=require('./deploy/course-improvement');
+const e=sample.fromJournal('Dec 16 worker: [course-check] answer_missing design');
+const reported=sample.assess(e,{before:'fail',after:'pass',control:'pass',holdout:'pass'});
+assert.equal(reported.status,'申报通过，待实际回放');
+assert.throws(()=>prove(__dirname+'/..',__dirname+'/..'),/相同/);
+assert.throws(()=>checkResult('pair',{results:[],passed:16,total:16},0),/样本/);
+const row=pass=>({cases:[{id:'six',pass}]});
+assert.equal(status(row(true),row(true),row(true)),'缺少原故障复现');
+assert.equal(status(row(false),row(false),row(true)),'回归失败');
+assert.equal(status(row(false),row(true),row(false)),'回归失败');
+assert.equal(status(row(false),row(true),row(true)),'受控回放通过，待独立复审');
+console.log('PASS no grant from self-report, same version, missing cases, failed candidate or adverse control');

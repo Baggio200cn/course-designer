@@ -1,3 +1,4 @@
+const qualitySignals=require('../../services/quality-signal.service');
 const agreement=require('../../services/review-agreement.service');
 const graph = require('../../services/lesson-evidence-graph.service');
 const execution = require('../../services/teacher-execution.service');
@@ -58,10 +59,7 @@ function register(ipcMain, getDeps) {
   const wrap = fn => async (_event, p = {}) => {
     try { return { success: true, data: await fn(getDeps(), p) }; }
     catch (e) {
-      const kind=/未能核对写入|草稿已被替换/.test(e.message) ? 'write_unverified'
-        : /没有收到可阅读的审核答复/.test(e.message) ? 'audit_format'
-        : /正文已变化|本轮依据有变化/.test(e.message) ? 'scope_conflict' : null;
-      if(kind && Object.hasOwn(svc.TYPES,p.stage)) console.warn('[course-check]',kind,p.stage);
+      qualitySignals.signal(qualitySignals.classify(e),p.stage);
       return { success: false, error: e.message };
     }
   };
@@ -171,6 +169,7 @@ function register(ipcMain, getDeps) {
       const current = await preparation(latest.notebook,latest.artifacts,db,p.notebookId);
       if (JSON.stringify(now)!==JSON.stringify(blueprintEvidence) || prep.version!==current.version || prep.state!==current.state || prep.text!==current.text)
         throw Error('审核期间上游依据发生变化，请刷新后重新提问。正文未改动。');
+      for(const kind of new Set(result.issues||[]))qualitySignals.signal(kind,p.stage);
       return { ...result, version:p.version };
     }
     if (batch) {

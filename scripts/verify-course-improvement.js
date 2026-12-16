@@ -9,7 +9,7 @@ assert.throws(()=>event({...isolated,scope:'system'}));
 assert.equal(fromJournal('[course-check] private notes'),null);
 const sample=fromJournal('node: [course-check] write_unverified video');
 const good={before:'fail',after:'pass',holdout:'pass',control:'pass'};
-assert.equal(assess(sample,good).status,'候选通过，待授权');
+assert.equal(assess(sample,good).status,'申报通过，待实际回放');
 for(const [key,value,expect] of [['before','pass','未复现或缺基线'],['after','fail','回归失败'],['holdout','blocked','环境阻塞'],['control','fail','回归失败'],['invalid',true,'评审无效']])
   assert.equal(assess(sample,{...good,[key]:value}).status,expect);
 assert.equal(assess(result[0],good).status,'仅原范围待核');
