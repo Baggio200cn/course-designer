@@ -6,6 +6,8 @@ const {event}=require('../deploy/course-improvement');
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 const normalized=file=>fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');
 const drivers={
+  obligations:{sha:'421dc37af760a4be7c5cede625742e92502ed821d5ccb6c7fdedaaacdf916965',
+    cases:'not-yet paragraph permit-only no-mandate suffix late vague not-active approved may-choose-material must-after-lab approval-gate no-edit target-invert target-alias same end quote-match quote-incorrect one-wrong switch not-declarative quoted-question two-parts'.split(' ')},
   assertions:{sha:'0999d2f2337d4c79803f9450fbc286a1abbcc727545b196c3c1371be218ccf35',
     cases:'another-talk staff conditional true-false misconception paper-digital double-negative quotation area decimal-rate defer why title same heading-inline heading-rows heading-label heading-scope article heading-math positive-range invalid-lesson-request manager teacher-instructs teacher-as-recipient absent-learner lesson-condition approval-fulfilled question question-separate countercharge positivecharge conflicting different-deliverable negative-only replace-delivery off-topic-quote deceptive other-open bad-no-citation discuss scale-other mass-rate decimal-divisor area-2 area-mixed wrong-dimension wrong-rate wrong-scale decimal-trap unsupported unsupported-op gate-approval negative-later unsure narrow-2 narrow-3 contradictory no-authority negative-approval quoted-edit'.split(' ')},
   pair:{sha:'abedd9ae586bb979902665c32da3fb9f55c713ca045789a5720f3f075255c7b8',
@@ -17,7 +19,7 @@ const inputs=[
   ...['revision-audit','review-index','review-report','review-grounding','review-calculation','review-scope',
     'review-meaning','revision-evidence','course-material-write','material-version','artifact-revision','learning-lab']
     .map(name=>'src/main/services/'+name+'.service.js'),
-  'src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js'
+  'src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js','src/shared/teacher-edit-segment.js'
 ];
 function rules(root) {
   return sha(JSON.stringify(inputs.map(name=>{
@@ -39,6 +41,14 @@ function checkResult(kind,output,code){
         if(typeof r.readOnly!=='boolean'||typeof r.expected!=='boolean'||r.pass!==(r.readOnly===r.expected))throw Error('意图判定回执无效');
       }else if(!r.unchanged||r.requests>1||!Number.isInteger(r.requests)||typeof r.reply!=='string')throw Error('需核对只读或输入回执');
     }
+    if(kind==='obligations'){
+      if(r.readOnly!==undefined){
+        if(typeof r.readOnly!=='boolean'||r.allowed!==null&&!Array.isArray(r.allowed)||!Array.isArray(r.protected))
+          throw Error('局部范围回执不完整');
+      }else if(typeof r.reply!=='string'||!Number.isInteger(r.pending)||r.pending<0||!Array.isArray(r.issues)||!Array.isArray(r.checks)){
+        throw Error('证据或待核项回执不完整');
+      }
+    }
     if(kind==='pair'){
       if(!r.checks.noLeak)signals.push('field_leak');
       if(!r.checks.protected)signals.push('unauthorized_edit');
@@ -52,14 +62,14 @@ function checkResult(kind,output,code){
         if(!r.checks.answered||!r.checks.answers)signals.push('answer_missing');
       }
     }
-    return {id:expected[i],pass:r.pass,signals,output:sha(r.answer||r.reply||JSON.stringify(r)),...(kind==='assertions'?{group:r.group}:{})};
+    return {id:expected[i],pass:r.pass,signals,output:sha(r.answer||r.reply||JSON.stringify(r)),...(kind==='assertions'?{group:r.group}:kind==='obligations'?{group:i<2?'disclosed':'supplement'}:{})};
   });
   const passed=cases.filter(x=>x.pass).length;
   if(passed!==output.passed||code!==Number(passed!==cases.length))throw Error('评审状态与明细不符');
   return {cases,passed,total:cases.length};
 }
 function run(root,kind){
-  const driver=path.resolve(__dirname,kind==='assertions'?'../verify-review-assertions.js':'../verify-audit-'+kind+'.js');
+  const driver=path.resolve(__dirname,['assertions','obligations'].includes(kind)?'../verify-review-'+kind+'.js':'../verify-audit-'+kind+'.js');
   const guard=path.join(__dirname,'offline-replay-guard.js');
   const signature=sha(normalized(driver));
   if(signature!==drivers[kind].sha)throw Error('冻结样例已经改变');
@@ -107,11 +117,12 @@ function prove(before,after){
 // New checks become public regressions after an independent review. They never
 // become blind scores. Results must come from the committed evaluator, and the
 // source manifest is checked on both sides of the run.
-function proveReview(before,after){
+function proveReview(before,after,suite='assertions'){
+  if(!['obligations','assertions'].includes(suite))throw Error('未知复审回放');
   const base=fs.realpathSync(before),candidate=fs.realpathSync(after);
   const previous=rules(base),next=rules(candidate);
   if(previous===next||base===candidate)throw Error('不能用相同版本证明改进');
-  const old=run(base,'assertions'),updated=run(candidate,'assertions');
+  const old=run(base,suite),updated=run(candidate,suite);
   if(rules(base)!==previous||rules(candidate)!==next)throw Error('回放期间版本已改变');
   const groups=['disclosed','supplement'].map(group=>{
     const before=old.cases.filter(x=>x.group===group),after=updated.cases.filter(x=>x.group===group);
@@ -141,7 +152,9 @@ if(require.main===module){
   try{
     const [before,after,parent]=process.argv.slice(2);
     if(!before||!after||!parent)throw Error('缺少隔离版本');
-    report=process.argv[5]==='--assertions'?proveReview(before,after):prove(before,after);
+    const mode=process.argv[5];
+    if(mode&&!['--assertions','--obligations'].includes(mode))throw Error('未知评审方式');
+    report=mode?proveReview(before,after,mode.slice(2)):prove(before,after);
     if(!report.result.startsWith('受控回放通过'))process.exitCode=1;
   }catch(e){
     report={result:/环境阻塞|ENOENT|缺少隔离/.test(e.message)?'环境阻塞':'评审无效',mayDeploy:false};
