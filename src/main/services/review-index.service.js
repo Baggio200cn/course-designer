@@ -25,27 +25,33 @@ function visible(text) {
   const clean=String(text).replace(/〔来源：[^〕]*〕/g,'').replace(/<br\s*\/?>/gi,' ').replace(/[\r\n\t]+/g,' ').trim();
   return tech.test(clean)?'（请在原文位置核对）':clean;
 }
-function makeIndex(fields,prep={},blue={},version,scope) {
+function makeIndex(fields,prep={},blue={},version,scope,view={}) {
   const rows=[],fragments=[],versions={current:version,blueprint:blue.version,prep:prep.version};
-  function add(source,text,path,label,role) {
+  function add(source,text,path,label,role,part={}) {
     if(typeof text!=='string'||!text.trim()||hidden(text))return;
-    const location=position(path,label,rows.length),row={source,location,text,role,path,key:rows.length,hash:hash(text)};
+    const location=position(path,label,rows.length);
+    const {origin,offset=0,activity,chapter,lessonNumber,courseKey,activityKey}=part;
+    const context={origin,activity,chapter,lessonNumber,courseKey,activityKey};
+    const row={source,location,text,role,path,key:rows.length,hash:hash(text),offset,...context};
     rows.push(row);
     const segmented=text.replace(/<br\s*\/?>/gi,s=>'\n'.repeat(s.length));
     for(const m of segmented.matchAll(/[^。！？；\r\n\u2028]+[。！？；]?/gu)){
       const quote=m[0].trim();
       if(!quote)continue;
-      const start=m.index+m[0].indexOf(quote), end=start+quote.length;
+      const start=offset+m.index+m[0].indexOf(quote), end=start+quote.length;
       const wrong=/错误(?:示例|算式|计算示例)|反例|错例|错解|错误写法/.test(quote);
       const type=wrong?'错误示例':/目标/.test(location)?'目标':
         /教师(?:参考)?答案|参考解答/.test(location+quote)?'参考答案':
         /题目|题干/.test(location)?'题干':role||'正文';
-      fragments.push({key:row.key,start,end,source,location,quote,role:type,digest:hash(quote)});
+      fragments.push({key:row.key,...context,start,end,source,location,quote,role:type,digest:hash(quote)});
     }
   }
-  fields.forEach((f,i)=>add('current',f.text,f.path,f.label||'第'+(i+1)+'项'));
+  fields.forEach((f,i)=>add('current',f.text,f.path,f.label||'第'+(i+1)+'项',undefined,f));
   function walk(o,path) {
-    if(typeof o==='string')add('blueprint',o,path);
+    if(typeof o==='string'){
+      const parts=view.spans?.get(JSON.stringify(path))||[{text:o}];
+      for(const part of parts)add('blueprint',part.text,path,undefined,undefined,part);
+    }
     else if(Array.isArray(o))o.forEach((v,i)=>walk(v,[...path,i]));
     else if(o&&typeof o==='object')for(const [k,v] of Object.entries(o)){
       if(/^(?:id|source|name|key|materialId|locator|engine|.*Ids?|.*Hash|cases|initial|version)$/i.test(k))continue;
@@ -55,14 +61,16 @@ function makeIndex(fields,prep={},blue={},version,scope) {
   if(['ready','已确认'].includes(blue.state)){
     for(const k of ['goal','visualDirection','boundaries','points','activities','lessons'])walk(blue[k],[k]);
   }
-  if(prep.state==='已确认')add('prep',prep.text,[],'已确认备课稿');
+  if(prep.state==='已确认')for(const part of view.pieces||[prep])add('prep',part.text,[],'已确认备课稿',undefined,part);
   for(const source of Object.keys(names)){
     versions[source] ||= hash(JSON.stringify(rows.filter(r=>r.source===source).map(r=>[r.location,r.hash])));
   }
   function verify(f) {
     const row=rows[f.key];
     return !!row && row.source===f.source && row.location===f.location && f.end>f.start &&
-      row.text.slice(f.start,f.end)===f.quote && hash(f.quote)===f.digest && versions[f.source]===f.version;
+      f.start>=row.offset&&f.end<=row.offset+row.text.length&&
+      ['origin','activity','chapter','lessonNumber','courseKey','activityKey'].every(k=>row[k]===f[k])&&
+      row.text.slice(f.start-row.offset,f.end-row.offset)===f.quote && hash(f.quote)===f.digest && versions[f.source]===f.version;
   }
   for(const f of fragments)f.version=versions[f.source];
   function citation(f,needle,width=72) {
@@ -72,8 +80,8 @@ function makeIndex(fields,prep={},blue={},version,scope) {
     return names[f.source]+' · '+f.location+'「'+(start?'…':'')+visible(f.quote.slice(start,start+width))+
       (start+width<f.quote.length?'…':'')+'」';
   }
-  return {rows,fragments,versions,verify,citation,partial:scope==='仅选中位置',
-    ready:prep.state==='已确认'&&!!prep.text&&['ready','已确认'].includes(blue.state)};
+  return {rows,fragments,versions,verify,citation,scope:view.meta,partial:scope==='仅选中位置',
+    ready:!view.meta?.excluded&&!view.meta?.uncertain&&prep.state==='已确认'&&!!prep.text&&['ready','已确认'].includes(blue.state)};
 }
 
 // Prompt excerpts are a bounded convenience. Decisions below use the whole verified index.

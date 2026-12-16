@@ -37,8 +37,8 @@ function literal(index,requirement){
     upstream.length?'仅上游有该原句':index.ready?'已核实所读字段缺少该原句':'已读正文无该原句，上游证据不足';
   return {status,line:'逐字检索「'+visible(m[1])+'」 · '+status+'。'+hits.slice(0,5).map(r=>names[r.source]+' · '+r.location).join('、')+
     '（限已读取字段，不推断同义表达）',source:[...new Set(hits.map(r=>r.source))],topic:'原句',refs:hits.map(r=>{
-      const start=r.text.indexOf(m[1]);
-      return {source:r.source,location:r.location,key:r.key,version:index.versions[r.source],start,end:start+m[1].length,digest:hash(m[1])};
+      const start=r.offset+r.text.indexOf(m[1]);
+      return {source:r.source,location:r.location,origin:r.origin,activity:r.activity,activityKey:r.activityKey,chapter:r.chapter,lessonNumber:r.lessonNumber,courseKey:r.courseKey,key:r.key,version:index.versions[r.source],start,end:start+m[1].length,digest:hash(m[1])};
     })};
 }
 

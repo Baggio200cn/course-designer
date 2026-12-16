@@ -52,8 +52,13 @@ function extract(index,blueprint) {
     for(const s of successes)for(const n of s[1].matchAll(/\d+/g))add(fees[0][1],fees[0][2],counts[0][1]||counts[0][2],n[0],f);
   }
   if(blueprint.state==='ready'){
-    for(const [i,activity] of (blueprint.activities||[]).entries()){
+    const {numberOf}=require('./review-scope.service');
+    const accepts=o=>o&&(!numberOf(o)||(!index.scope?.course&&(!index.scope?.lesson||numberOf(o)===index.scope.lesson)));
+    const groups=[blueprint,...(blueprint.lessons||[])].filter(accepts);
+    for(const group of groups)for(const [i,activity] of (group.activities||[]).entries()){
+      if(!accepts(activity))continue;
       for(const c of activity.cases||[]){
+        if(!accepts(c))continue;
         if([c.costFen,c.attempts,c.successes].every(Number.isSafeInteger))
           add(c.costFen,'分',c.attempts,c.successes,{source:'blueprint',location:'第'+(i+1)+'项案例参数'});
       }

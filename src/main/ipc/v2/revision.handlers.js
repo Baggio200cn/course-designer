@@ -159,8 +159,11 @@ function register(ipcMain, getDeps) {
       const result = await audit(client, {
         alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice},
         stage:p.stage, version:p.version, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
+        notebookId:p.notebookId, lessonNumber:['schedule','report'].includes(p.stage)?undefined:p.lessonNumber,
         previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,
-        fields: field && !whole ? [field] : revisionFields(p.stage, a.content, true),
+        fields:(field && !whole ? [field] : revisionFields(p.stage,a.content,true)).map(x=>({
+          ...x,...require('../../services/review-scope.service').sourceMeta(a.content,x.path)
+        })),
         scope:field && !whole ? '仅选中位置' : '当前正文',
         findings:currentFindings(p, notebook, artifacts, a).map(({where,detail})=>({where,detail})),
       });

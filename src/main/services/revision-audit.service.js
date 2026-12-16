@@ -59,16 +59,31 @@ async function ask(client, payload, prompt, partial = false) {
 const {makeIndex,anchors:selectAnchors,hidden}=require('./review-index.service');
 const {render,plan}=require('./review-report.service');
 
-async function audit(client, { fields, blueprintEvidence, prep, findings, ...request }) {
-  const { points, lessons, activities, ...basis } = blueprintEvidence;
+async function audit(client, { fields, blueprintEvidence={}, prep={}, findings, notebookId, ...request }) {
+  const {project}=require('./review-scope.service');
   fields = fields.filter(f=>!hidden(f.text));
-  const index=makeIndex(fields,prep,blueprintEvidence,request.version,request.scope);
+  if (!fields.length) throw Error('没有可读取的正文，请先检查保存状态。');
+  const view=project({fields,blueprintEvidence,prep,request,findings,notebookId});
+  const {meta}=view;
+  if(!view.fields.length){
+    return {reply:'本次要求与可核实的课次或活动范围未能对应，归属待核。请按单节、单项核对，未修改正文。',
+      checks:[],issues:['citation_conflict'],pending:1,coverage:{fields:0,segments:0,requirements:1,pending:1,scopePending:true}};
+  }
+  ({fields,prep,blueprintEvidence,findings}=view);
+  if(meta.excluded||meta.uncertain){
+    delete request.previousAnswer;
+    delete request.alignment;
+    delete request.screenshotObservation;
+  }
+  const { points, lessons, activities, ...basis } = blueprintEvidence;
+  const index=makeIndex(fields,prep,blueprintEvidence,request.version,request.scope,view);
   const rows = fields.map(({label,text}) => ({source:'当前正文',label,text}));
   if (!rows.length) throw Error('没有可读取的正文，请先检查保存状态。');
   for (const [label,items] of Object.entries({知识点:points,课次:lessons,教学活动:activities,程序检查:findings})) {
-    items?.forEach((item,i) => rows.push({source:label==='程序检查'?label:'上游蓝图', label:label+(i+1), text:JSON.stringify(item)}));
+    items?.forEach((item,i) => item!=null&&rows.push({source:label==='程序检查'?label:'上游蓝图', label:label+(i+1), text:JSON.stringify(item)}));
   }
-  const { text, ...preparationEvidence } = prep;
+  const { text, state, version } = prep;
+  const preparationEvidence={state,version};
   if (text) rows.push({source:'上游备课稿',label:'已确认正文',text});
   const facts=selectAnchors(index,request.instruction);
   const requirements=plan(request.instruction,request.previousAnswer,index);
@@ -117,7 +132,8 @@ async function audit(client, { fields, blueprintEvidence, prep, findings, ...req
     reply = await ask(client,{...base,...anchors,notes,...(retain ? {fields:current} : {})},synthesis+'摘录没有覆盖的问题标明待核，禁止凭摘要宣称全文没有缺项。');
   }
   const checked=render({index,blue:blueprintEvidence,instruction:request.instruction,previousAnswer:request.previousAnswer,reply});
-  return {...checked,coverage:{fields:fields.length,segments:parts.length+Number(retain),preparation:prep.state,
+  return {...checked,coverage:{fields:fields.length,...(meta.lesson?{lessonNumber:meta.lesson}:{}),
+    ...(meta.excluded||meta.uncertain?{excludedSources:meta.excluded,scopePending:meta.uncertain}:{}),segments:parts.length+Number(retain),preparation:prep.state,
     blueprint:blueprintEvidence.state,requirements:requirements.length,pending:checked.pending,
     pendingQuestions:checked.checks?.filter(c=>c.pendingItems>0).map(c=>c.id)}};
 }

@@ -98,7 +98,7 @@ function review(index,topic) {
   }
   return {topic,status,conflict,source:[...new Set(positives.map(f=>f.source))],
     line:topic+' · '+status+(citations.length?'。'+citations.map(f=>index.citation(f,needle)).join('；'):'。'),
-    refs:matches.map(({key,source,version,location,start,end,digest,role})=>({key,source,version,location,start,end,digest,role}))};
+    refs:matches.map(({quote,...ref})=>ref)};
 }
 function render({index,blue,instruction,previousAnswer,reply}) {
   const requests=plan(instruction,previousAnswer,index);
