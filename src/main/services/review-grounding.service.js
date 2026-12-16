@@ -45,7 +45,7 @@ function literal(index,requirement){
 // A lexical hit locates a passage, never proves an interpretation. Return only
 // original text, not an unverified model paraphrase, for open-domain audits.
 function subjectParts(request) {
-  const plain=request.requirement.replace(/(?:本轮|只读|只做|只进行|先请|请你|逐项|逐一|仔细|完整|专业|不要修改正文|不修改正文|不改稿|不重写|不重新生成|核对|核查|查验|核实|核验|检查|审核|审阅|评审|对照|请|是否符合|是否正确|请问|请看|给出|列出|只审不改|先评一评)/g,' ');
+  const plain=request.requirement.replace(/(?:本轮|只读|只做|只进行|先请|请你|逐项|逐一|仔细|完整|专业|不要修改正文|不修改正文|不改稿|不重写|不重新生成|核对|核查|查验|核实|核验|检查|审核|审阅|复核|复查|查证|评审|对照|请|是否符合|是否正确|请问|请看|给出|列出|只审不改|先评一评)/g,' ');
   return plain.split(/(?:以及|并且|及其|和|与|及|、|[，。？！,?！；;\n])/).map(s=>s.replace(/\s+/g,'').trim())
     .filter(s=>s.length>1&&!/^(?:教学设计|原稿|原文|正文|这处|本节|本课|这一段|本段|当前版本|只读|全部)$/.test(s));
 }
@@ -54,16 +54,18 @@ function groundedSubjects(request,index,reply,parts=subjectParts(request)) {
   const line=marked.length?marked.join('\n'):request.id===1?reply:'';
   const cited=[...line.matchAll(/(正文|蓝图|备课稿)[^「“\n]{0,32}[「“]([^」”\n]{2,150})[」”]/g)];
   const verified=index.fragments.filter(f=>index.verify(f)&&!tech.test(f.quote));
+  const verifiedCitations=new Map(cited.map(m=>[m,verified.filter(f=>names[f.source]===m[1]&&f.quote.includes(m[2]))]));
+  const hasWrongCitation=[...verifiedCitations.values()].some(a=>!a.length);
+  const remainder=cited.reduce((s,m)=>s.replace(m[0],''),line).replace(/^[\d.、．)\s]+|[。！\s]+$/gu,'');
   const items=parts.length?parts:['审核内容'];
   const facts=[];
   for(const subject of items.slice(0,16)){
-    const words=new Set(subject.slice(0,100).match(/[\p{L}\d](?=[\p{L}\d])/gu)||[]);
     const pairs=[...new Set([...subject.slice(0,100).matchAll(/(?=([\p{L}\d]{2}))/gu)].map(m=>m[1]))];
     const hits=[];
     for(const f of verified){
-      const exact=cited.find(m=>m[1]===names[f.source]&&f.quote.includes(m[2]));
+      const exact=cited.find(m=>verifiedCitations.get(m).includes(f));
       const matches=pairs.filter(key=>f.quote.includes(key));
-      const related=matches.length>0||!!(exact&&items.length===1&&[...words].some(w=>exact[2].includes(w)));
+      const related=matches.length>0||!!exact;
       if(!related)continue;
       hits.push({f,exact,score:matches.length+(f.source==='current'?2:0)+(exact?3:0),key:matches[0]});
     }
@@ -73,14 +75,16 @@ function groundedSubjects(request,index,reply,parts=subjectParts(request)) {
     const label=visible(subject).slice(0,52);
     const quote=top.map(({f,key})=>index.citation(f,key?new RegExp(key):null)).join('；');
     const exact=top.find(h=>h.exact);
-    const bare=exact&&line.replace(exact.exact[0],'').replace(/^[\d.、．)\s]+|[。！\s]+$/gu,'');
-    const matched=!!exact&&!bare&&!ambiguous&&exact.f.source==='current'&&items.length===1&&
+    const matched=!!exact&&!hasWrongCitation&&!remainder&&!ambiguous&&
       require('./review-meaning.service').validity(exact.f.quote)==='active';
-    const status=matched?'原句吻合，教学判断待核':ambiguous?'有多处相关表述，请核对适用范围':
+    // Quotation integrity and its pedagogical relevance are separate claims.
+    // A literal quote can cover multiple requests without sharing their wording.
+    const status=matched?'引文与'+names[exact.f.source]+'吻合，是否支持本项待专业核对':
+      ambiguous?'有多处相关表述，请核对适用范围':
       hits.length?'有相关原文，专业判断待核':'尚无可定位依据，待核';
     facts.push({topic:label,status,line:label+' · '+status+'。'+quote,
       source:[...new Set(top.map(x=>x.f.source))],refs:top.map(({f:{quote,...ref}})=>ref),
-      conflict:!!(cited.length&&!matched),matched});
+      conflict:hasWrongCitation,matched});
   }
   if(items.length>16)facts.push({topic:'其他要求',source:[],refs:[],status:'待核',line:'另有 '+(items.length-16)+' 个问题超出本次核查范围，待核。'});
   return facts;

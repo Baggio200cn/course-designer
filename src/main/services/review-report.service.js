@@ -2,7 +2,7 @@
 const {names,tech,visible}=require('./review-index.service');
 const {calculationReport,timing}=require('./review-calculation.service');
 const {runBounded,literal,groundedSubjects,subjectParts}=require('./review-grounding.service');
-const {assess}=require('./review-meaning.service');
+const {assess,sameSubject}=require('./review-meaning.service');
 const checks={
   原始条件:/总费用|次调用|总调用|单价|采购|已知条件|原始数据/,
   算式:/\d\s*(?:元|分|件|次)?\s*[÷×=＝]|总费用\s*[÷/]/,
@@ -84,11 +84,12 @@ function review(index,topic) {
   const explicit=negations.some(e=>e.f.source==='current');
   const values=topic==='滑块范围'||topic==='步长'?
     new Set(affirmative.map(e=>e.mention.match(/\d+/g).join('/'))):new Set();
-  const conflict=values.size>1||!!(current.length&&explicit);
+  const opposites=affirmative.some(a=>a.f.source==='current'&&negations.some(b=>b.f.source==='current'&&sameSubject(a,b)));
+  const conflict=values.size>1||opposites;
   let status=conflict?'冲突，待核':current.length?'已写入':explicit?'正文有明确否定，待核':
     index.partial?'选中范围证据不足，待核':upstream.length?'上游有据，正文待核':'证据不足，待核';
   if(unresolved.length&&!current.length&&!explicit&&!upstream.length){
-    const causes={teacher:'属于教师行为',superseded:'非现行要求',tentative:'尚未明确要求',counterexample:'反例不能作依据',quoted:'仅见引用',unknown:'适用条件不明'};
+    const causes={teacher:'属于教师行为',thirdParty:'属于其他人员的行为',question:'仅见待判断的题干',superseded:'非现行要求',tentative:'尚未明确要求',counterexample:'反例不能作依据',quoted:'仅见引用',unknown:'适用条件不明'};
     status=(causes[unresolved[0].status]||'证据不足')+'，待核';
   }
   if(topic==='视觉规范'&&current.length&&!conflict)status='部分写入，完整规范待核';
@@ -108,7 +109,7 @@ function review(index,topic) {
 function render({index,blue,instruction,previousAnswer,reply}) {
   const requests=plan(instruction,previousAnswer,index);
   const issues=new Set(), groups=[],verified=new Map();
-  const isChecklist=requests.length>1||/核查|核对|核验|查验|请查|验算|复算|对照|检查|列出|审核|审查|评一评|评价一下|评审|有没有写|是否写|给出算式|那范围|仅看|还缺|逐项|审不改|只审|核实/.test(instruction||'');
+  const isChecklist=requests.length>1||/核查|核对|核验|查验|请查|审阅|复核|复查|查证|验算|复算|对照|检查|列出|审核|审查|评一评|评价一下|评审|有没有写|是否写|给出算式|那范围|仅看|还缺|逐项|审不改|只审|核实/.test(instruction||'');
   const denied=/全文.{0,8}(?:没有|缺少)|正文.{0,18}(?:没有|未写|未见|缺少|未提及)|仅(?:在|存在于)?上游|仅备课稿|均无/.test(reply);
   const protectedReview=isChecklist||denied||requests.some(t=>t.topics.includes('原句'));
   if(tech.test(reply))issues.add('field_leak');
