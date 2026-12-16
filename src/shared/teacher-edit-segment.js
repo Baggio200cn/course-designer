@@ -67,4 +67,4 @@ function validate(span,result){
   const middle=result.slice(span.before.length,result.length-span.after.length);
   return !!middle.trim()&&(!span.oneLine||!/[\r\n\u2028\u2029]/.test(middle));
 }
-module.exports={positional,scoped,targets,locate,validate};
+module.exports={number,positional,scoped,targets,locate,validate};

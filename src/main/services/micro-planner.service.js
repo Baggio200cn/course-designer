@@ -107,6 +107,23 @@ function toVideo(plan, s) {
     editingGuide: { rhythm: '按分镜时轴合成；字幕时间是草稿，需按实际录音校准。' },
     _stats: { totalDurationFromShots: plan.durationSec, shotCount: plan.shots.length, promptCount: prompts.length, durationInRange: true, generatedAt: new Date().toISOString() } };
 }
+// Manual changes are allowed only on shot fields the teacher actually edited.
+// Never interpret an altered client copy as the unchanged, reviewed proposal.
+function checkPlanCopy(plan,proposal,state,p){
+  if(!proposal.interactive&&!p.interactive)return;
+  const same=require('node:util').isDeepStrictEqual;
+  if(same(plan,proposal.plan))return;
+  const allowed=new Set(Array.isArray(p.manualFields)?p.manualFields:[]);
+  if(!allowed.size||!state.session||p.sessionVersion!==version(state.session))
+    throw Error('提交内容与当前候选不一致，请刷新后核对手动改动。');
+  const copy=structuredClone(proposal.plan);
+  for(const [i,shot] of copy.shots.entries()){
+    for(const field of ['visual','narration','prompt']){
+      if(allowed.has(shot.id+'/'+field))shot[field]=plan.shots[i]?.[field];
+    }
+  }
+  if(!same(plan,copy))throw Error('提交内容超出本轮手动修改的位置，原稿已保留。');
+}
 async function chat(db, p, client, runtime = {}) {
   const before = await read(db, p);
   if (p.sourceVersion !== before.sourceVersion) throw new Error('课件或讲稿已变化，请刷新来源后再讨论');
@@ -139,6 +156,7 @@ async function chat(db, p, client, runtime = {}) {
   if (p.draftPlan && !reusableProposal) throw new Error('待修改候选已过期，请刷新后重新策划');
   const currentPlan = p.draftPlan ? validatePlan(p.draftPlan, before, reusableProposal.plan.durationSec)
     : reusableProposal?.plan || (!before.target?.dirty && before.target?.content?._introPackage?.sourceVersion === before.sourceVersion ? before.target.content._introPackage : null);
+  if(p.draftPlan&&p.dialogueVersion===2)checkPlanCopy(currentPlan,reusableProposal,before,{...p,interactive:true});
   // Real clients use the bounded native tool loop. The legacy JSON contract remains for older test adapters.
   const agentResult = mode==='agent' && p.dialogueVersion===2 ? await require('./micro-understanding.service').converse({state:before,handoff,message,durationSec,currentPlan,client,mode,runtime,validatePlan,screenshotText},p.approvalId,p.reviewNarration) : typeof client.chatAgent === 'function' ? await require('./micro-agent.service').run({ state: before, message, durationSec, currentPlan, client, mode, runtime, validatePlan, screenshotText, sampleStyle: p.sampleStyle }) : null;
   const raw = agentResult ? { reply:agentResult.reply, plan:agentResult.draft.plan } : await legacyRequest();
@@ -152,7 +170,7 @@ async function chat(db, p, client, runtime = {}) {
   if (await runtime.cancelled?.()) throw require('../api/request-utils').makeCancelledError();
   const now = await read(db, p);
   if (now.sourceVersion !== before.sourceVersion || now.targetVersion !== before.targetVersion || (now.session ? version(now.session) : null) !== (before.session ? version(before.session) : null)) throw new Error('讨论期间来源或方案已变化，未写入旧版本候选，请刷新');
-  const proposal = plan ? { id: crypto.randomUUID(), plan, sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
+  const proposal = plan ? { id: crypto.randomUUID(), plan, ...(p.dialogueVersion===2?{interactive:true}:{}), sourceVersion: now.sourceVersion, targetVersion: now.targetVersion, ...(p.batchRequestId ? { batchRequestId: p.batchRequestId } : {}),
     provider: client.lastMeta?.provider || '', model: client.lastMeta?.model || client.endpointId || '', createdAt: new Date().toISOString() } : agentResult?.edited ? null : reusableProposal || null;
   const content = { messages: [...(before.session?.content?.messages || []), { role: 'user', text: message, ...(newScreenshot ? { screenshotText: newScreenshot } : {}) },
     { role: 'assistant', text: reply, ...(agentResult?.edited ? { result: { id: agentResult.draft.id, plan: agentResult.draft.plan, draft: agentResult.draft } } : plan ? { result: proposal } : {}),
@@ -178,10 +196,13 @@ async function adopt(db, p) {
         s.target.metadata?.microPlannerProposalId!==proposal.id || s.sourceVersion!==proposal.sourceVersion ||
         (proposal.appliedVersion && version(s.target)!==proposal.appliedVersion))
       throw Error('已采用的内容或来源发生变化，请重新核对当前版本。');
+    if(p.plan&&!require('node:util').isDeepStrictEqual(validatePlan(p.plan,s,proposal.plan.durationSec),proposal.plan))
+      throw new Error('重试的内容与已经保存的版本不同，请刷新核对。');
     return {artifactId:s.target.id,alreadyApplied:true};
   }
   if (s.sourceVersion !== proposal.sourceVersion || s.targetVersion !== proposal.targetVersion) throw new Error('课件、讲稿或微课方案已变化，候选已过期，请重新讨论');
   const adoptedPlan = validatePlan(p.plan || proposal.plan, s, proposal.plan.durationSec);
+  checkPlanCopy(adoptedPlan,proposal,s,p);
   const content = toVideo(adoptedPlan, s);
   if (typeof db.markDownstreamDirty === 'function') await db.markDownstreamDirty(s.notebookId, 'video', 'teacher-adopt-micro-intro');
   let artifact;

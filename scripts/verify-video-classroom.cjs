@@ -22,6 +22,7 @@ const all='统一六镜画风，特别调整第4镜的画面，保留口播和�
 const one='只修改第四个镜头的口播，画面不变。';
 const values=Array.from({length:6},(_,i)=>i===3?'蓝色线描，特写两个不同的分母':'蓝色线描，数据卡片'+(i+1));
 const line='想一想，得到有效结果要除以哪一个数？';
+let voiceText=line;
 provider.resolveProviderConfig=async()=>({});
 provider.createAiClientByConfig=()=>({endpointId:'offline-fixture',chatAgent:async input=>{
   const p=JSON.parse(input.messages.at(-1).content);
@@ -29,7 +30,7 @@ provider.createAiClientByConfig=()=>({endpointId:'offline-fixture',chatAgent:asy
   const targets=voice?[{id:4,field:'narration'}]:values.map((v,i)=>({id:i+1,field:'visual'}));
   const summary=voice?'我理解要只修改第四镜的口播，保留其他文字、画面和时长。':'我理解要把六镜画面统一为蓝色线描，第四镜突出两个分母，保留口播和时长。';
   model.push({voice,mode:p.targets?'edits':'understand'});
-  return {content:JSON.stringify(p.targets?{edits:targets.map(t=>({...t,value:voice?line:values[t.id-1]}))}:{kind:'edit',reply:summary,targets})};
+  return {content:JSON.stringify(p.targets?{edits:targets.map(t=>({...t,value:voice?voiceText:values[t.id-1]}))}:{kind:'edit',reply:summary,targets})};
 }});
 async function run(){
  const nb=await db.createNotebook({name:'合成微课'}),scope={notebookId:nb.id,lessonNumber:1};
@@ -100,6 +101,8 @@ async function run(){
  const invalid=structuredClone(state.proposal.plan);
  invalid.shots[0].narration='替换不在本轮范围内的口播';
  await reject({plan:invalid});
+ await reject({plan:invalid,manualFields:['1/visual'],sessionVersion:state.sessionVersion});
+ await reject({plan:invalid,manualFields:['1/narration'],sessionVersion:'historical'});
  checks.push('Unaccepted, expired and different proposal bodies rejected');
  await submit(one);
  assert.deepEqual((await read()).proposal,state.proposal);
@@ -112,7 +115,7 @@ async function run(){
  assert.equal(revised.target,null);
  checks.push('Only fourth narration changed after second discussion');
  await button('保存草稿').click();
- await page.getByText('已保存为本节草稿，可继续聊天修改。',{exact:true}).waitFor();
+ await page.locator('.mp-footer-state').filter({hasText:'已保存为本节草稿，可继续聊天修改。'}).waitFor();
  assert(trace.some(t=>t.name==='microPlannerApply'&&t.ok&&t.verified));
  const saved=await read();
  assert.equal(saved.target.confirmed,false);
@@ -128,6 +131,24 @@ async function run(){
  assert.deepEqual(await Promise.all(ids.map(id=>db.getArtifactById(+id))),originalSources);
  assert.equal(model.length,4);assert.deepEqual(unexpected,[]);
  checks.push('Saved draft verified in both projections and after reopening, original inputs unchanged');
+ // The teacher can still deliberately edit a field of a later candidate.
+ voiceText='先想一想，哪个数应当作为分母？';
+ await submit(one);
+ await button('理解正确，更新草稿').click();
+ await page.waitForFunction(t=>document.querySelector('.mp-result')?.textContent.includes(t),voiceText);
+ await button('手动编辑').click();
+ const manual='由教师手动选择的蓝色线描卡片';
+ await page.getByLabel('镜头2画面',{exact:true}).fill(manual);
+ await button('保存草稿').click();
+ await page.locator('.mp-footer-state').filter({hasText:'已保存为本节草稿，可继续聊天修改。'}).waitFor();
+ const latest=await read();
+ expected[1].visual=manual;expected[3].narration=voiceText;
+ assert.deepEqual(latest.currentPlan._introPackage.shots,expected);
+ assert.equal(latest.target.confirmed,false);
+ assert.deepEqual(await Promise.all(ids.map(id=>db.getArtifactById(+id))),originalSources);
+ assert.equal(trace.filter(t=>t.name==='microPlannerApply'&&t.ok&&t.verified).length,2);
+ assert.equal(model.length,6);assert.deepEqual(unexpected,[]);
+ checks.push('Explicit teacher edit saved only the touched field in addition to the reviewed revision');
  console.log(JSON.stringify({mode:'isolated-video-ipc',checks,model,trace,network:0,finalized:false},null,2));
 }
 run().catch(async e=>{

@@ -27,7 +27,14 @@ const isPptNote = path => path.some(key => /^(speakerNotes|notes)$/i.test(key));
 const noteFinding = /speaker\s*notes|逐页讲解备注|讲者备注|演讲者备注|讲稿备注/iu;
 
 function revisionFields(stage, content, audit = false) {
-  return svc.fields(content, [], [], null, audit).filter(field => stage !== 'ppt' || !isPptNote(field.path));
+  const fields=svc.fields(content, [], [], null, audit).filter(field => stage !== 'ppt' || !isPptNote(field.path));
+  if(stage==='video')for(const field of fields){
+    const index=field.path.findIndex(k=>/^(shots|storyboard|scenes|segments)$/.test(k));
+    if(index<0)continue;
+    const shot=field.path.slice(0,index+2).reduce((obj,k)=>obj?.[k],content);
+    if(Number.isSafeInteger(+shot?.shotNumber))field.shotNumber=Number(shot.shotNumber);
+  }
+  return fields;
 }
 
 function assertBodyText(text) {
@@ -133,7 +140,7 @@ function register(ipcMain, getDeps) {
     const previousDraft = !batch && typeof p.previousDraft === 'string' && p.previousDraft.length <= 24000
       ? p.previousDraft : undefined;
     let candidates = batch ? batchFields(p.stage, editable).filter(f=>turnPolicy.fieldAllowed(editing,f.path,f)) : [];
-    if(batch&&editing.allowed&&p.mode!=='screenshot')throw Error('本轮只修改指定标题，请先选择一处对应的标题。');
+    if(batch&&editing.allowed&&p.mode!=='screenshot')throw Error('本轮仅修改指定位置，请先选择一处符合要求的正文。');
     if (p.mode === 'screenshot' && p.pageNumber != null) {
       if (p.stage !== 'ppt' || !Number.isSafeInteger(p.pageNumber)) throw Error('请指定有效课件页码。');
       candidates = candidates.filter(item => item.pageNumber === p.pageNumber);
@@ -290,6 +297,7 @@ function register(ipcMain, getDeps) {
       if (before !== text) records.push({ at: new Date().toISOString(), path, before, after: text, sourceVersion: p.version });
     }
     if (!records.length) throw new Error('正文没有变化');
+    if(proposed)constraints.checkRequest(p.instruction,changes.map(c=>c.text));
     if (p.stage === 'ppt') for (const key of ['pages', 'pptPages']) {
       if (Array.isArray(content[key])) content[key].forEach((page, i) => require('../../services/ppt-page-writeback.service').applyCompositeStale(page, a.content[key][i]));
     }

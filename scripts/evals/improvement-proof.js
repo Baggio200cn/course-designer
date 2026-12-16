@@ -20,10 +20,10 @@ const inputs=[
     'review-meaning','revision-evidence','course-material-write','material-version','artifact-revision','learning-lab',
     'review-action','learner-work','review-answer','review-equation','lesson-requirements','lesson-evidence-graph',
     'teaching-plan-contract','confirmed-handoff','review-agreement','revision-constraints','teacher-conversation',
-    'revision-repair','teacher-execution','quality-signal','blueprint-delivery','micro-understanding','quiz','homework']
+    'revision-repair','teacher-execution','quality-signal','blueprint-delivery','micro-understanding','micro-planner','video-edit-scope','quiz','homework']
     .map(name=>'src/main/services/'+name+'.service.js'),
-  ...['revision','quiz','homework','lesson','schedule','ppt'].map(n=>'src/main/ipc/v2/'+n+'.handlers.js'),
-  'src/shared/teaching-preservation.js','src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js','src/shared/teacher-edit-segment.js'
+  ...['revision','quiz','homework','lesson','schedule','ppt','micro-planner','micro-video'].map(n=>'src/main/ipc/v2/'+n+'.handlers.js'),
+  'src/shared/teaching-preservation.js','src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js','src/shared/teacher-edit-segment.js','src/shared/teacher-edit-fields.js'
 ];
 function rules(root) {
   return sha(JSON.stringify(inputs.map(name=>{

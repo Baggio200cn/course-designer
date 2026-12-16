@@ -1,5 +1,6 @@
 'use strict';
 const segment=require('./teacher-edit-segment');
+const fields=require('./teacher-edit-fields');
 // A question can create a discussion record but never grants a draft, adoption or publication.
 function generalRead(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,300}[」”’"]/g,'引文').replace(/\s+/g,'');
@@ -22,23 +23,16 @@ const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更�
 const withhold=/(?:不必|无须|不用|不要|(?<!特|分|个|区|另|鉴|识)别|勿|禁止|不得|不许|不准|先不|暂不|暂时不|无需|不再|不)(?:再|直接|擅自|着急|急着|继续|进行|去)?$/;
 const postponement=/(?:待|等(?:到)?|在).{0,14}(?:点头|批准|许可|确认|同意|审核|授权|回复|决定|说可以|通知)(?:后|之后|之前|再|才|时|[，。；,]|$)|(?:确认|批准|同意|授权|点头|回复)(?:之后|后|前|之前)(?:再|才|方|不要|不能)/;
 const noChanges=/(?:不变|不动|保持原样|照旧|原封不动|保留(?:原样|现状)?|维持原状|不作改动|保持不变)/;
-const partPattern=/副标题|(?:主|页|课)?标题|题目名|题名|正文|原文|内容|讲稿|口播|画面|插图|配图|图片|视频|音频|动画|仿真成品|实验成品|旁白|课时|时长|分值|评分标准|答案/g;
-function partName(x){
-  if(x==='副标题')return 'subtitle';
-  if(/标题|题目名|题名/.test(x))return 'title';
-  if(/正文|原文|内容/.test(x))return 'body';
-  return x;
-}
 function requestedParts(clause) {
   // Citing another paragraph as evidence never authorizes changing it.
   const editingText=clause.replace(/(?:依据|参照|引用|参考|关联|对照|摘自|取自|源于|来自|根据|按照|按)(?:原始)?(?:资料|课本|教材|课文|素材|备课稿|原文)?(?:的)?第[０-９0-9一二三四五六七八九十两]+(?:自然)?段(?:[、和及与](?:第)?[０-９0-9一二三四五六七八九十两]+段)*(?:中的内容|的内容|内容)?/g,'依据');
-  const parts=(editingText.match(partPattern)||[]).map(partName);
+  const parts=fields.parts(editingText);
   const positions=segment.targets(editingText);
   if(/第[０-９0-9一二三四五六七八九十两]+(?:[、到至和与及~-]第?[０-９0-9一二三四五六七八九十两]+)+(?:自然)?段/.test(editingText))
     positions.push('paragraph:0');
   if(!positions.length)return parts;
   // A generic container is not authority to replace that entire container.
-  return [...positions,...parts.filter(k=>!['body','讲稿','口播','旁白'].includes(k))];
+  return [...positions,...parts.filter(k=>!['body','lecture','narration'].includes(k))];
 }
 // An interrogative or a request to analyse is not evidence of a mutation.
 // Allow a separate, explicit edit after a review, still subject to adoption.
@@ -57,13 +51,13 @@ function requestsAssessment(clauses){
 }
 function resolveEdit(instruction){
   const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
-  const edited=new Set(),kept=new Set();
+  const edited=new Set(),kept=new Set(),units=[],except=[];
   const closed={readOnly:true,allowed:[],protected:[]};
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
   if(/(?:还没|并没|没有|未曾|尚未|暂未|未)(?:有)?(?:明确)?(?:同意|批准|授权|允许|确认)(?:你|您|助手)?(?:进行|开始|动笔|直接)?(?:修|改|更|调整|起草|生成|编辑|重写|润色|写入)/.test(gateText))return closed;
   const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且?|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
-  let intentional=false,globalStop=false,localStop=false;
+  let intentional=false,globalStop=false,localStop=false,exclusive=false;
   for(const clause of clauses){
     const action=editVerb.exec(clause);
     const parts=requestedParts(clause);
@@ -71,14 +65,18 @@ function resolveEdit(instruction){
     const negative=action&&withhold.test(before);
     if(action&&!negative&&(enquiry.test(before)||/^(?:建议|意见|理由|的必要性|方案是否|思路)/.test(clause.slice(action.index+action[0].length))))return closed;
     const hold=negative||noChanges.test(clause);
+    const targets=fields.destinations(clause).map(u=>({...u,fields:parts}));
     if(hold){
       if(negative)localStop=true;
-      if(!parts.length&&negative&&!/其他|其余|别的/.test(clause))globalStop=true;
-      if(!/其余内容|其他内容|其他部分/.test(clause))for(const name of parts)kept.add(name);
+      if(!parts.length&&!targets.length&&negative&&!/其他|其余|别的/.test(clause))globalStop=true;
+      if(targets.length)except.push(...targets);
+      else if(!/其余内容|其他内容|其他部分/.test(clause))for(const name of parts)kept.add(name);
     }else if(action){
       if(/(?:要不要|是否|需不需要|应不应该|能否|可否|考虑一下|有没有必要|提议|讨论一下|如果|假如|打算|考虑|建议如何|如何|怎样|怎么)/.test(before)||
          /(?:吗|么|好吗|合适不合适|怎么样|怎么样呢|可行不|是否合适)$/.test(clause))return closed;
       intentional=true;
+      units.push(...targets);
+      if(/(?:只|仅|单独|限于|专门)/.test(before))exclusive=true;
       for(const name of parts)edited.add(name);
     }
   }
@@ -86,26 +84,19 @@ function resolveEdit(instruction){
   const position=[...edited].some(segment.positional);
   if(position&&kept.has('body'))return closed;
   if(!position&&[...kept].some(segment.positional)&&[...edited].some(k=>!['title','subtitle'].includes(k)))return closed;
-  const narrow=position||intentional&&edited.size&&[...edited].every(k=>k==='title'||k==='subtitle');
-  const independent=narrow&&kept.size&&[...kept].every(k=>!edited.has(k));
-  const general=independent?clauses.filter(c=>!requestedParts(c).some(k=>kept.has(k))).join('，'):raw;
+  const named=edited.size>0&&![...edited].some(k=>k==='body');
+  const narrow=position||intentional&&named&&([...edited].every(fields.headings)||exclusive||kept.size>0);
+  const independent=narrow&&(kept.size||except.length)&&[...kept].every(k=>!edited.has(k));
+  const general=independent?clauses.filter(c=>!(requestedParts(c).some(k=>kept.has(k))||except.length&&fields.destinations(c).length&&(noChanges.test(c)||withhold.test(c.split(editVerb)[0])))).join('，'):raw;
   if(generalRead(general))return closed;
   // A preservation clause is a constraint on an explicitly requested action,
   // including a draft button. It is never itself an approval or a general veto.
   if(!intentional&&(localStop||requestsAssessment(clauses)||enquiry.test(raw)||/[?？]/.test(raw)))return closed;
-  return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept]};
+  return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept],
+    ...(units.length?{units}:{}),...(except.length?{except}:{})};
 }
 const explicitRead=instruction=>resolveEdit(instruction).readOnly;
-function fieldAllowed(policy,path,field){
-  if(policy.readOnly)return false;
-  const leaf=Array.isArray(path)?path.at(-1):null;
-  const target=/^(?:title|pageTitle|lessonTitle|标题|主标题)$/i.test(leaf)?'title':
-    /^(?:subtitle|subTitle|副标题)$/i.test(leaf)?'subtitle':'body';
-  if(policy.protected.includes(target))return false;
-  if(segment.scoped(policy))return target==='body'&&!!segment.locate(policy,field);
-  if(target==='body'&&policy.protected.some(segment.positional))return false;
-  return !policy.allowed||policy.allowed.includes(target);
-}
+const fieldAllowed=fields.allowed;
 const shortApproval=t=>/^(可以|确认|同意|好[的啊]?|行|没问题|就这样|按(?:此|这个|以上|原)方案(?:执行|做)|理解正确(?:，更新草稿)?)[！。!.\s]*$/.test(String(t).trim());
 
 

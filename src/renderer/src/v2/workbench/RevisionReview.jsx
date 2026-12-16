@@ -102,11 +102,12 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
   const numberedItem = ['quiz', 'homework'].includes(stage) && item ? Number(item[1]) : null;
   const scoped = Boolean(pageNumber || numberedItem);
   const editing=turnPolicy.resolveEdit(instruction);
-  const limited=!!editing.allowed?.length;
+  const limited=!!(editing.allowed?.length||editing.units?.length);
+  const constrained=limited||!!(editing.except?.length||editing.protected?.length);
   const positional=turnPolicy.segment.scoped(editing);
   const scopeTip=positional?'请明确要改的段落':'请明确要改的位置';
   const matching = (data?.fields || []).filter(f => {
-    if (limited && !turnPolicy.fieldAllowed(editing,f.path,f)) return false;
+    if (!editing.readOnly && constrained && !turnPolicy.fieldAllowed(editing,f.path,f)) return false;
     if (stage === 'ppt' && (!f.text.trim() || f.path.some(part => ['visual', 'countFix', 'sourceSection', 'sourceDesignSection', 'referenceImageName', 'referenceImageDirective', 'narrativeGoal', 'interactionPrompt'].includes(part)))) return false;
     if (pageNumber) return f.pageNumber === pageNumber;
     if (numberedItem) return f.path.some((part, i) =>
@@ -196,9 +197,9 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
             return;
           }
           const observation=await screenshotInput();
-          await dialogue.review(instruction,{selectedField:data.fields.find(f=>JSON.stringify(f.path)===JSON.stringify(selected)),fields:scoped||limited?matching:data.fields,observation},async summary=>{
+          await dialogue.review(instruction,{selectedField:matching.find(f=>same(f.path,selected)),fields:scoped||constrained?matching:data.fields,observation},async summary=>{
           if (wholeLesson) { await draftLesson(false,summary); return; }
-          const target = scoped || limited
+          const target = scoped || constrained
             ? (matching.find(f => field && same(f.path, field.path)) || (matching.length === 1 ? matching[0] : null))
             : field;
           if (!target) {

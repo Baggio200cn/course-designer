@@ -35,7 +35,7 @@ function register(ipcMain, getDeps) {
     return planner.chat(db, { ...p, mode: 'agent', dialogueVersion: 2, sampleStyle: undefined, batchRequestId: undefined }, client, agentRuntime.runtime(event));
   }));
   ipcMain.handle('v2:microPlannerApply', wrap(async ({ db, syncWorkflowStageAvailability }, p) => {
-    const result = await planner.apply(db, p);
+    const result = await planner.apply(db, { ...p, interactive:true });
     try { await syncWorkflowStageAvailability?.(Number(p.notebookId)); } catch (_) { result.message = '草稿已保存，请刷新课程查看状态。'; }
     return result;
   }));
