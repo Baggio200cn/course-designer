@@ -165,7 +165,7 @@ function register(ipcMain, getDeps) {
       const alignment=graph.inspect(artifacts,p,blueprintEvidence);
       const result = await audit(client, {
         alignment:{state:alignment.state,issues:alignment.issues,unmapped:alignment.unknown.length,plannedPractice:alignment.practice,
-          tasks:alignment.fulfilment?.map(r=>({objective:r.title,status:r.state,criteria:!!r.withCriteria?.length}))},
+          tasks:alignment.fulfilment?.map(r=>({objective:r.title,kind:r.kind,status:r.state,criteria:!!r.withCriteria?.length,reason:r.reason||r.criteriaReason}))},
         stage:p.stage, version:p.version, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
         notebookId:p.notebookId, lessonNumber:['schedule','report'].includes(p.stage)?undefined:p.lessonNumber,
         previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,

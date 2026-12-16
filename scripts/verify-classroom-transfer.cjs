@@ -12,31 +12,7 @@ const db=Pg.fromTenant('isolated-classroom-transfer');
 const ws=require('../src/main/services/workspace-dir.service');
 const {version}=require('../src/main/services/artifact-revision.service');
 const provider=require('../src/main/api/provider-config');
-// Match the product bundle by default. The alternate build is diagnostic only.
-const web=!process.argv.includes('--esbuild');
-async function compile(contents){
-  const root=path.resolve(__dirname,'..');
-  if(!web){
-    const bundle=await require('esbuild').build({stdin:{resolveDir:root,loader:'jsx',contents},bundle:true,write:false,
-      loader:{'.css':'empty','.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
-    return bundle.outputFiles[0].text;
-  }
-  // Use the product's actual CommonJS allowlist, not esbuild's automatic
-  // CJS conversion. Only the HTML bootstrap and external API are replaced.
-  const {build,normalizePath}=await import('vite');
-  const entry=normalizePath(path.join(root,'review-offline-test.jsx'));
-  const bundle=await build({
-    configFile:path.join(root,'vite.config.web.cjs'),mode:'production',logLevel:'error',
-    plugins:[{name:'review-test-entry',enforce:'pre',
-      resolveId(id){if(normalizePath(id)===entry)return entry;},
-      load(id){if(id===entry)return contents;}
-    }],
-    build:{write:false,copyPublicDir:false,rollupOptions:{input:entry,output:{inlineDynamicImports:true}}}
-  });
-  const entryChunk=bundle.output.find(x=>x.isEntry);
-  assert(entryChunk&&!entryChunk.imports.length);
-  return entryChunk.code;
-}
+const {workspace,web}=require('./isolated-review-browser.cjs');
 const {chromium}=require('playwright-core');
 const api=new Map(),ipc={handle:(k,v)=>api.set(k,v)},deps=()=>({db});
 
@@ -171,14 +147,7 @@ async function test(){
     summary.includes('成功50次的教师答案（蓝图）')&&summary.includes('实操25分钟')&&
     summary.includes('成功80次的教师答案')&&summary.includes('成功0次的教师答案'));
   ok('Read-only IPC did not write',view.version===await current());
-  const uiCode=await compile(`
-    import React from 'react';
-    import {createRoot} from 'react-dom/client';
-    import Revision from './src/renderer/src/v2/workbench/RevisionReview.jsx';
-    const api=Object.fromEntries(['revisionRead','revisionSuggest','revisionApply','understandTeacherRequest'].map(name=>
-      [name+'V2',async p=>window.invokeFixture(name,p)]));
-    createRoot(document.getElementById('root')).render(<Revision embedded api={api} {...window.testScope}/>);
-  `);
+  const uiCode=await workspace();
   browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   page=await browser.newPage({viewport:{width:1360,height:800}});
   page.setDefaultTimeout(7500);

@@ -18,7 +18,7 @@ const drivers={
 const inputs=[
   ...['revision-audit','review-index','review-report','review-grounding','review-calculation','review-scope',
     'review-meaning','revision-evidence','course-material-write','material-version','artifact-revision','learning-lab',
-    'review-action','review-answer','review-equation','lesson-requirements','lesson-evidence-graph',
+    'review-action','learner-work','review-answer','review-equation','lesson-requirements','lesson-evidence-graph',
     'teaching-plan-contract','confirmed-handoff','review-agreement','revision-constraints','teacher-conversation',
     'revision-repair','teacher-execution','quality-signal','blueprint-delivery','micro-understanding','quiz','homework']
     .map(name=>'src/main/services/'+name+'.service.js'),

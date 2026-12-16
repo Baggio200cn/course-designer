@@ -252,10 +252,11 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
             {data?.alignment?.minutes && <section className="review-phase">
               <strong>蓝图安排 · 实操 {data.alignment.practice} / {data.alignment.minutes} 分钟</strong>
               {data.alignment.issues.map((item,i)=><p key={i}>{item}</p>)}
-              {data.alignment.fulfilment?.map(row=><p key={row.goal}>
-                <strong>{row.title}</strong> · {row.state==='linked'
+              {data.alignment.fulfilment?.map(row=><p key={row.goal} data-goal={row.goal} data-fit={row.state}>
+                <strong>{row.title}</strong> · {row.reason || (row.state==='linked'
                   ? '已确认的测验或作业中有实作任务'+(row.withCriteria?.length?'及评价依据。':'，评价依据待核。')
-                  : row.state==='missing'?'已确认的测验或作业中未找到对应实作任务。':'测验或作业的版本、内容或知识点归属待核。'}
+                  : row.state==='missing'?'已确认的测验或作业中未找到对应实作任务。':'测验或作业的版本、内容或知识点归属待核。')}
+                {row.criteriaReason && <span>{row.criteriaReason}</span>}
               </p>)}
               {!!data.alignment.impact?.items?.length && <p>本次资料变更关联 {data.alignment.impact.items.map(u=>u.label).join('、')}。请优先复核，原稿保持不变。</p>}
               {!!data.alignment.unknown.length && <details><summary>需核对的关联（{data.alignment.unknown.length}）</summary>

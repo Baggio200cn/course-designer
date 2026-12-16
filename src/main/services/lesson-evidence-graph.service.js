@@ -11,13 +11,7 @@ function scopeFor(a) {
 // These checks request a review. They cannot decide whether a student actually learned.
 const requirements=require('./lesson-requirements.service');
 const {concrete,observable,practical}=require('./review-action.service');
-function assignedWork(unit,key){
-  if(key==='questions'&&/^(?:single|multi(?:ple)?|(?:true_?)?false|choice|judg(?:e|ment)?|选择|判断|单选|多选)$/i.test(unit.type||unit.kind))return false;
-  const task=[unit.instruction,unit.prompt,unit.text,unit.requirement,unit.description,unit.task,unit.question,unit.stem,unit.deliverable,unit.deliverables]
-    .filter(v=>typeof v==='string').join('。');
-  if(!task||/只(?:做|答|需|看)|仅(?:需|看|观看|回答)|不要求(?:实际)?操作|无需提交/.test(task)&&!/但|然而|另须|还须|另外/.test(task))return false;
-  return observable(task);
-}
+const learnerWork=require('./learner-work.service');
 // Ignore superseded assessments. A newer unconfirmed copy requires review;
 // an old confirmed task cannot by itself fill the gap in a newer one.
 function activeDocuments(documents,session){
@@ -33,7 +27,7 @@ function activeDocuments(documents,session){
 }
 function align(plan, lesson, documents=[],sourceVersion) {
   const links=[], unknown=[], issues=[];
-  const sources=[],targets=[],tasks=[],fulfilment=[];
+  const sources=[],targets=[],tasks=[],fulfilment=[],objectives=new Map();
   const edge=(from,to)=>links.push([from,to]);
   const activities=lesson.activities||[];
   const expected=new Set(activities.flatMap(a=>a.pointIds||[]));
@@ -55,7 +49,12 @@ function align(plan, lesson, documents=[],sourceVersion) {
     if(!work.length) issues.push(point.title+'尚无对应的练习或复核任务');
     else if(!work.some(a=>a.evidence?.trim())) issues.push(point.title+'缺少可核对的学员交付物');
     const production=practical(point.objective||point.title);
-    if(production)fulfilment.push({goal,title:point.title,state:'unverified',units:[]});
+    // All selected goals appear in the inventory, even if their modality
+    // cannot be inferred. Knowledge goals need no invented practical work.
+    const cognitive=/解释|了解|说明|概括|辨认|识别|描述|比较|区分|复述|列举|理解|简述|分析|说出|知道/.test(point.objective||'');
+    const kind=production?'practice':cognitive?'knowledge':'uncertain';
+    fulfilment.push({goal,title:point.title,kind,state:'unverified',units:[],withCriteria:[]});
+    objectives.set(goal,{point,work});
     if(production && work.length && !work.some(a=>observable(a.evidence)))
       issues.push(point.title+'需要核对是否有实际操作作品或过程证据');
     for (const a of work) {
@@ -101,8 +100,8 @@ function align(plan, lesson, documents=[],sourceVersion) {
           const trusted=!!doc.confirmed&&!doc.dirty&&!unit.dirty&&unit.confirmed!==false&&
             !/draft|edited|stale|superseded|archived|review_needed/.test(doc.status||'')&&
             requirements.applicable(unit,lesson.session,sourceVersion);
-          const standard=[unit.rubric,unit.criteria,unit.evaluationCriteria].some(v=>concrete(v));
-          assessments.push({id,known,unknown:!known.length||unknownSource,trusted,proof:trusted&&assignedWork(unit,key),standard});
+          assessments.push({id,known,unknown:unknownSource||!known.length,trusted,
+            task:trusted&&!unknownSource&&known.length?learnerWork.profile(unit,key):null});
         }
         edge(id,'package/'+lesson.session);
       });
@@ -111,14 +110,29 @@ function align(plan, lesson, documents=[],sourceVersion) {
   // Distinguish a plan to assess from an actual assignment. A slide or a
   // rubric alone cannot prove an opportunity for the learner to perform.
   for(const row of fulfilment){
+    const {point,work}=objectives.get(row.goal);
+    if(row.kind!=='practice'){
+      row.reason=row.kind==='knowledge'?'知识目标，请核对题目与评价要求。':'目标类型待核，请核对学生要完成的任务。';
+      continue;
+    }
     const linked=assessments.filter(u=>u.known.some(id=>'goal/'+id===row.goal));
-    row.units=linked.filter(u=>u.trusted&&!u.unknown&&u.proof).map(u=>u.id);
-    row.withCriteria=linked.filter(u=>row.units.includes(u.id)&&u.standard).map(u=>u.id);
+    const checks=linked.filter(u=>u.task).map(u=>({id:u.id,...learnerWork.fit(point,work,u.task)}));
+    row.units=checks.filter(x=>x.state==='linked').map(x=>x.id);
+    row.withCriteria=checks.filter(x=>x.state==='linked'&&x.standard).map(x=>x.id);
     if(row.units.length){
       row.state='linked';
-      if(!row.withCriteria.length)unknown.push(row.title+'的实作评价依据');
+      if(!row.withCriteria.length){
+        row.criteriaReason='未找到与本项目标和作品相符的评价要求。';
+        unknown.push(row.title+'的实作评价依据');
+      }
+      continue;
     }
-    else if(assessments.length&&!assessments.some(u=>u.unknown)&&linked.every(u=>u.trusted))row.state='missing';
+    const uncertain=checks.find(x=>x.state==='unverified');
+    if(uncertain)row.reason=uncertain.reason;
+    else if(assessments.length&&!assessments.some(u=>u.unknown)&&linked.every(u=>u.trusted)){
+      row.state='missing';
+    }else row.reason='测验或作业的版本、内容或知识点归属待核。';
+    if(row.state==='unverified')unknown.push(row.title+'的实作任务');
   }
   for(const pid of expected)if(!points.some(p=>p.id===pid))unknown.push('有教学活动未关联当前知识点');
   const practice=activities.filter(a=>a.kind==='practice').reduce((total,a)=>total+a.minutes,0);
