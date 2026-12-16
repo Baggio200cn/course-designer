@@ -20,10 +20,15 @@ function statements(t){
     // subsequent correction or teacher answer starts a new assertion.
     for(const part of sentence.split(/(?=正确(?:答案|算式)|正解|改正后|纠正后|应为|教师(?:参考)?答案|参考答案)/u)){
       if(!part.includes('=')||/错误示例|错例|误区|错误(?:的)?(?:答案|算式|示范)|误将|反例|判断.{0,12}正误|指出错误|说法错误|是否正确|不成立|[≈]|约等|四舍五入/.test(part))continue;
+      let start=0,declared;
       for(const e of arithmetic(part)){
+        const prefix=part.slice(start,e.at);
+        start=e.at+1;
         if(e.given===undefined)continue;
-        const role=[...part.slice(0,e.at).matchAll(/每次(成功|调用|请求)/g)].at(-1)?.[1];
-        lines.push({...e,role:role==='请求'?'调用':role,
+        const count=[...prefix.matchAll(/成功(?:调用)?(?:次数|数)?(?:为|是|改为|:)?(\d+)次/g)].at(-1);
+        if(count)declared=Number(count[1]);
+        const role=[...prefix.matchAll(/每次(成功|调用|请求)/g)].at(-1)?.[1];
+        lines.push({...e,declared,role:role==='请求'?'调用':role,
           scalar:[e.a,e.op,e.b,Number(e.given)].join('|'),
           signature:[e.a,e.u,e.op,e.b,e.v,Number(e.given),e.unitGiven].join('|')});
       }
@@ -33,20 +38,25 @@ function statements(t){
 }
 function verifyMath(before,after,request,brief){
   const old=statements(before),next=statements(after);
-  const existing=new Set(old.map(e=>e.signature));
+  const claim=e=>JSON.stringify([e.signature,e.role,e.declared]);
+  const existing=new Set(old.map(claim));
   const active=new Set(next.map(e=>e.signature));
   const changed=new Set(old.filter(e=>!active.has(e.signature)).map(e=>e.scalar));
   const reset=/(?:替换|更正|修正|改成|改为|换算|修改单位)/.test(request);
   for(const eq of next){
-    if(existing.has(eq.signature))continue;
+    if(existing.has(claim(eq)))continue;
     if(eq.unitUnknown)loss('新增算式的结果单位或分母无法核实，请将单位和解释分开书写','calculation_error');
     if(eq.mismatch)loss('新增算式的数值或单位与复算结果不符。系统复算为 '+eq.expr,'calculation_error');
     if(!reset&&changed.has(eq.scalar))loss('算式的单位发生变化，请核对原始量与分母');
-    if(eq.op==='÷'&&eq.role&&eq.u==='分'&&eq.v==='次'&&brief?.caseCount&&!brief.omitted){
-      const matching=brief.cases.filter(c=>c.costFen===eq.a);
-      if(matching.length&&!matching.some(c=>eq.b===(eq.role==='调用'?c.attempts:c.successes)))
-        loss('每次'+eq.role+'成本的分母与本节已确认的案例不符','calculation_error');
-    }
+    if(eq.op!=='÷'||!eq.role||eq.v!=='次')continue;
+    if(eq.role==='成功'&&eq.declared!==undefined&&eq.declared!==eq.b)
+      loss('每次成功成本的分母与本例成功次数不符','calculation_error');
+    // Unrelated omitted prose must not disable checks on complete input rows.
+    if(eq.u!=='分'||!brief?.caseCount||brief.cases?.length!==brief.caseCount)continue;
+    const matching=brief.cases.filter(c=>c.costFen===eq.a);
+    if(matching.length&&!matching.some(c=>(eq.declared===undefined||c.successes===eq.declared)&&
+        eq.b===(eq.role==='调用'?c.attempts:c.successes)))
+      loss('每次'+eq.role+'成本的分母与本节已确认的案例不符','calculation_error');
   }
 }
 // A duration belongs to an activity. Finding the number elsewhere (for

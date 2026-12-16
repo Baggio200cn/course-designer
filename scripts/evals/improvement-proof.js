@@ -17,9 +17,13 @@ const drivers={
 };
 const inputs=[
   ...['revision-audit','review-index','review-report','review-grounding','review-calculation','review-scope',
-    'review-meaning','revision-evidence','course-material-write','material-version','artifact-revision','learning-lab']
+    'review-meaning','revision-evidence','course-material-write','material-version','artifact-revision','learning-lab',
+    'review-action','review-answer','review-equation','lesson-requirements','lesson-evidence-graph',
+    'teaching-plan-contract','confirmed-handoff','review-agreement','revision-constraints','teacher-conversation',
+    'revision-repair','teacher-execution','quality-signal','blueprint-delivery','micro-understanding','quiz','homework']
     .map(name=>'src/main/services/'+name+'.service.js'),
-  'src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js','src/shared/teacher-edit-segment.js'
+  ...['revision','quiz','homework','lesson','schedule','ppt'].map(n=>'src/main/ipc/v2/'+n+'.handlers.js'),
+  'src/shared/teaching-preservation.js','src/main/services/teacher-dialogue-policy.js','src/shared/teacher-turn-policy.js','src/shared/teacher-edit-segment.js'
 ];
 function rules(root) {
   return sha(JSON.stringify(inputs.map(name=>{
