@@ -283,9 +283,13 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:homeworkConversation', async (event, payload = {}) => {
     try {
       const { db } = getDeps();
+      const review=require('../../services/assessment-candidate.service');
+      return await review.run(db,payload,async()=>{
       const notebookId = Number(payload.notebookId), lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber || !payload.expectedRevision) throw Error('请重新打开本节作业。');
       const items = await db.listArtifacts({ notebookId });
+      const replay=review.replay('homework',payload,items);
+      if(replay)return replay;
       const homework = matchHomework(items, payload);
       const lecture = pickLatestByLessonAndType(items, lessonNumber, 'lecture_final', 'lecture');
       const ppt = findPptForLesson(items, lessonNumber);
@@ -297,11 +301,12 @@ function register(ipcMain, getDeps) {
       const service = require('../../services/homework-conversation.service');
       const tasks = homework.content.tasks;
       const request = service.makeRequest({ editing, tasks, lecture, ppt, instruction, history:payload.history });
-      const ai = await createAiClient(payload);
+      const approved=payload.candidate&&review.approve('homework',payload,lecture,ppt);
+      const ai = approved?null:await createAiClient(payload);
       const guard=require('../../../shared/teaching-preservation');
       const {reply,response,updated}=await guard.repair(async feedback=>{
-        const raw = await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
-        if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前作业已保留。');
+        const raw = approved?{reply:'已读回修改后的草稿，待教师确认。',changes:approved}:await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
+        if (ai?.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前作业已保留。');
         const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
         const reply = String(response?.reply || '').trim();
         if (!reply) throw Error('助手没有返回有效答复，请重试。');
@@ -321,6 +326,9 @@ function register(ipcMain, getDeps) {
         const latestLecture = pickLatestByLessonAndType(current, lessonNumber, 'lecture_final', 'lecture');
         const latestPpt = findPptForLesson(current, lessonNumber);
         if (!latestLecture || artifactVersion(lecture) !== artifactVersion(latestLecture) || (ppt && artifactVersion(ppt)) !== (latestPpt && artifactVersion(latestPpt))) throw Error('讲稿或课件已更新，请重新核对后再改题。');
+        if(!approved)return {success:true,data:{
+          candidate:review.proposal('homework',payload,response.changes,lecture,ppt),
+          reply:'请核对下方修改前后内容。尚未覆盖当前版本。'}};
         const lineage = require('../../services/product-lineage.service');
         const references = [[lecture,{kind:'homework-lecture-excerpt'}],[ppt,{kind:'homework-context'}]].filter(([artifact]) => artifact).map(([artifact,part]) =>
           lineage.artifactRef(artifact, lineage.projectedInput(artifact,part),part));
@@ -330,17 +338,19 @@ function register(ipcMain, getDeps) {
           if (receipt) unit.generationLineage = receipt;
         }
         const minutes = updated.reduce((sum,t)=>sum+(Number(t.estimatedMinutes)||0),0);
+        const expected = lineage.filterForSave({ tasks:updated }, {db, notebookId, lessonNumber, stage:'homework'});
+        const assessmentReview=review.receipt('homework',payload,expected.tasks);
         const saved = await saveHomework(event, { notebookId, homeworkId:homework.id, expectedRevision:payload.expectedRevision,
-          metadata:{ ...homework.metadata, lessonNumber }, content:{ ...homework.content, tasks:updated, metadata:{ ...homework.content.metadata, totalEstimatedMinutes:minutes, estimatedHours:Math.round(minutes/6)/10 } } });
+          metadata:{ ...homework.metadata, lessonNumber, assessmentReview }, content:{ ...homework.content, tasks:updated, metadata:{ ...homework.content.metadata, totalEstimatedMinutes:minutes, estimatedHours:Math.round(minutes/6)/10 } } });
         if (!saved.success) return saved;
         const persisted = await db.getArtifactById(homework.id);
-        const expected = lineage.filterForSave({ tasks:updated }, {db, notebookId, lessonNumber, stage:'homework'});
-        if (!persisted || persisted.confirmed || !require('node:util').isDeepStrictEqual(
+        if (!persisted || persisted.confirmed || persisted.metadata?.assessmentReview?.id!==assessmentReview.id || !require('node:util').isDeepStrictEqual(
           persisted.content?.tasks, JSON.parse(JSON.stringify(expected.tasks))))
           throw Error('未读回本次修改的完整草稿，请核对最新内容。');
         return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
       return { success:true, data:{readOnly:true,reply:require('../../services/discussion-safety.service').checkedDiscussion(reply,'homework')} };
+      });
     } catch (error) { return { success:false, error:error.message }; }
   });
   ipcMain.handle('v2:homeworkConfirm', async (event, payload = {}) => {

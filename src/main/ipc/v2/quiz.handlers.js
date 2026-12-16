@@ -327,9 +327,13 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:quizConversation', async (event, payload = {}) => {
     try {
       const { db } = getDeps();
+      const review=require('../../services/assessment-candidate.service');
+      return await review.run(db,payload,async()=>{
       const notebookId = Number(payload.notebookId), lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber || !payload.expectedRevision) throw Error('请重新打开本节测验。');
       const items = await db.listArtifacts({ notebookId });
+      const replay=review.replay('quiz',payload,items);
+      if(replay)return replay;
       const quiz = matchQuiz(items, payload);
       const lecture = pickLatestLectureByLesson(items, lessonNumber);
       const ppt = findPptForLesson(items, lessonNumber);
@@ -341,11 +345,12 @@ function register(ipcMain, getDeps) {
       const service = require('../../services/quiz-conversation.service');
       const questions = quiz.content.questions;
       const request = service.makeRequest({ editing, questions, lecture, ppt, instruction, history:payload.history });
-      const ai = await createAiClient(payload);
+      const approved=payload.candidate&&review.approve('quiz',payload,lecture,ppt);
+      const ai = approved?null:await createAiClient(payload);
       const guard=require('../../../shared/teaching-preservation');
       const {reply,response,updated}=await guard.repair(async feedback=>{
-        const raw = await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
-        if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
+        const raw = approved?{reply:'已读回修改后的草稿，待教师确认。',changes:approved}:await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
+        if (ai?.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
         const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
         const reply = String(response?.reply || '').trim();
         if (!reply) throw Error('助手没有返回有效答复，请重试。');
@@ -365,6 +370,9 @@ function register(ipcMain, getDeps) {
         const latestLecture = pickLatestLectureByLesson(current, lessonNumber);
         const latestPpt = findPptForLesson(current, lessonNumber);
         if (!latestLecture || !latestPpt || artifactVersion(lecture) !== artifactVersion(latestLecture) || artifactVersion(ppt) !== artifactVersion(latestPpt)) throw Error('讲稿或课件已更新，请重新核对后再改题。');
+        if(!approved)return {success:true,data:{
+          candidate:review.proposal('quiz',payload,response.changes,lecture,ppt),
+          reply:'请核对下方修改前后内容。尚未覆盖当前版本。'}};
         const lineage = require('../../services/product-lineage.service');
         const references = [[lecture,{kind:'quiz-lecture'}],[ppt,{kind:'quiz-context'}]].map(([artifact,part]) =>
           lineage.artifactRef(artifact, lineage.projectedInput(artifact,part),part));
@@ -373,17 +381,19 @@ function register(ipcMain, getDeps) {
           const receipt = lineage.capture({db,notebookId,lessonNumber,stage:'quiz',unit,references,origin:'teacher-conversation'});
           if (receipt) unit.generationLineage = receipt;
         }
+        const expected = lineage.filterForSave({ questions:updated }, {db, notebookId, lessonNumber, stage:'quiz'});
+        const assessmentReview=review.receipt('quiz',payload,expected.questions);
         const saved = await saveQuiz(event, { notebookId, quizId:quiz.id, expectedRevision:payload.expectedRevision,
-          metadata:{ ...quiz.metadata, lessonNumber }, content:{ ...quiz.content, questions:updated } });
+          metadata:{ ...quiz.metadata, lessonNumber, assessmentReview }, content:{ ...quiz.content, questions:updated } });
         if (!saved.success) return saved;
         const persisted = await db.getArtifactById(quiz.id);
-        const expected = lineage.filterForSave({ questions:updated }, {db, notebookId, lessonNumber, stage:'quiz'});
-        if (!persisted || persisted.confirmed || !require('node:util').isDeepStrictEqual(
+        if (!persisted || persisted.confirmed || persisted.metadata?.assessmentReview?.id!==assessmentReview.id || !require('node:util').isDeepStrictEqual(
           persisted.content?.questions, JSON.parse(JSON.stringify(expected.questions))))
           throw Error('未读回本次修改的完整草稿，请核对最新内容。');
         return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
       return { success:true, data:{readOnly:true,reply:require('../../services/discussion-safety.service').checkedDiscussion(reply,'quiz')} };
+      });
     } catch (error) { return { success:false, error:error.message }; }
   });
 

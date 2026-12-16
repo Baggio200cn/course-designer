@@ -39,6 +39,7 @@ async function main() {
           quizConversationV2: async p => {
             window.calls.push(['turn',p]);
             if (p.mode === 'question') return ok({reply:'可以把第一题改成课堂情境。'});
+      if(!p.accepted)return ok({candidate:{id:'frozen',changes:[{number:1,fields:{stem:'学生观察树叶时，先记录什么？'}}]}});
             const quiz=load();
             quiz.content.questions[0].stem='学生观察树叶时，先记录什么？';
             quiz.version='v2'; save(quiz);
@@ -102,12 +103,17 @@ async function main() {
     await apply.waitFor();
     assert.equal(await body.innerText(),original);
     await apply.click();
+    const adopt=workspace.getByRole('button',{name:'采用本轮修改'});
+    await adopt.waitFor();
+    assert.equal(await body.innerText(),original);
+    assert.ok((await workspace.getByLabel('本轮修改对照').innerText()).includes('学生观察树叶时，先记录什么？'));
+    await adopt.click();
     await body.getByText('学生观察树叶时，先记录什么？',{exact:false}).waitFor();
     await body.getByText('第二题应当保留。',{exact:false}).waitFor();
     let calls=await page.evaluate(()=>window.calls);
     assert.equal(calls.find(([name])=>name==='generate')[1].lessonNumber,2);
     const edits=calls.filter(([name])=>name==='turn');
-    assert.equal(edits.length,1);
+    assert.equal(edits.length,2);assert(!edits[0][1].accepted);assert.equal(edits[1][1].accepted,true);
     assert.equal(edits[0][1].expectedRevision,'v1');
     assert.equal(edits[0][1].quizId,72);
     assert.match(edits[0][1].instruction,/其余保留/);
