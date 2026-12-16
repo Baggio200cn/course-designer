@@ -83,16 +83,29 @@ async function test(){
     assert.deepEqual((await db.getArtifactById(hw.id)).content.assignments,tasks);
     checks.push({id,label,state,criteria:record.withCriteria.length});
   }
-  const changed=s=>task(action,{rubric:prefix+s});
-  await view('as-written',[task(action)],[1],'linked',[good]);
-  await view('relaxed',[changed('读数误差不超过2.0')],[],'linked',[pending,'0.2','2.0']);
-  await view('reversed',[changed('读数误差必须超过0.2')],[],'linked',[pending,'不超过','超过','0.2']);
-  await view('equivalent',[changed('读数误差≤0.20')],[1],'linked',[good]);
-  await view('mixed',[changed('读数误差必须超过0.2'),task(action)],[2],'linked',[pending,'第1项','0.2']);
-  await view('alternate',[task(alt)],[1],'linked',[good]);
-  await view('water',[task(alt.replace('土样','池水'))],[],'unverified',['尚未对应']);
-  await view('unrecognized',[changed('读数误差不超过0.2格')],[],'linked',[pending]);
-  await view('restored',[task(action)],[1],'linked',[good]);
+  if(process.argv.includes('--compound')){
+    const member=t=>task(alt,{rubric:t});
+    const basis='读数误差≤0.20';
+    await view('compound-before',[task(action)],[1],'linked',[good]);
+    await view('field-lost',[member('记录土样编号，'+basis)],[],'linked',[pending,'酸碱度读数']);
+    await view('record-reordered',[member('逐份记录pH值读数与土样编号，'+basis)],[1],'linked',[good]);
+    await view('changed-record',[member('记录土样编号和含水量读数，'+basis)],[],'linked',[pending,'酸碱度读数']);
+    await view('withdrawal',[member(rubric+'。本轮取消误差限制。')],[],'linked',[pending,'撤销']);
+    await view('unrelated-rule',[member(rubric+'。封面颜色不计分。')],[1],'linked',[good]);
+    await view('conditional',[member(rubric+'。此项标准尚待确认。')],[],'linked',[pending,'暂缓']);
+    await view('compound-after',[task(action)],[1],'linked',[good]);
+  }else{
+    const changed=s=>task(action,{rubric:prefix+s});
+    await view('as-written',[task(action)],[1],'linked',[good]);
+    await view('relaxed',[changed('读数误差不超过2.0')],[],'linked',[pending,'0.2','2.0']);
+    await view('reversed',[changed('读数误差必须超过0.2')],[],'linked',[pending,'不超过','超过','0.2']);
+    await view('equivalent',[changed('读数误差≤0.20')],[1],'linked',[good]);
+    await view('mixed',[changed('读数误差必须超过0.2'),task(action)],[2],'linked',[pending,'第1项','0.2']);
+    await view('alternate',[task(alt)],[1],'linked',[good]);
+    await view('water',[task(alt.replace('土样','池水'))],[],'unverified',['尚未对应']);
+    await view('unrecognized',[changed('读数误差不超过0.2格')],[],'linked',[pending]);
+    await view('restored',[task(action)],[1],'linked',[good]);
+  }
   assert.deepEqual(unexpected,[]);
   console.log(JSON.stringify({checks,readOnly:true,reads:calls.length,network:0,mode:'isolated-browser-ipc'},null,2));
 }

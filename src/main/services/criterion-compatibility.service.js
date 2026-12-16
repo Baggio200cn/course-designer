@@ -3,6 +3,7 @@
 // unrecognized syntax, missing metrics or disagreement never grants a match.
 const {baseValue}=require('./review-equation.service');
 const {canonical}=require('./learner-vocabulary.service');
+const {covered,splitList}=require('./criterion-evidence.service');
 
 const aliases=new Map(Object.entries({
   mm:'毫米',cm:'厘米',m:'米',km:'千米',kg:'千克',g:'克',s:'秒',min:'分钟',h:'小时',
@@ -93,7 +94,7 @@ const numeral=/\d|[≤≥<>±]|(?:至少|至多|不少于|不得低于|不超过
 function pieces(text){
   // Protect a comma between two numeric endpoints before clause splitting.
   return canonical(text).replace(/\s+/g,'').replace(/−/g,'-').replace(/[\[(][^()[\]]{1,60}[\])]/g,t=>t.replace(/,/g,'\u0001'))
-    .split(/[，,。；;、\n]|并且|且|同时/).map(s=>s.replace(/\u0001/g,',')).filter(Boolean);
+    .split(/[，,。；;\n]|并且|且|同时/).flatMap(splitList).map(s=>s.replace(/\u0001/g,',')).filter(Boolean);
 }
 function constraints(texts){
   const values=new Map(),qualitative=[];
@@ -150,21 +151,24 @@ function descriptors(text){
  }
  return found;
 }
-function textMatches(requirements,actual,related){
-  return requirements.every(expected=>{
-    const matches=actual.filter(t=>expected===t||related(expected,t));
-    if(!matches.length)return false;
-    const attributes=descriptors(expected);
-    let supported=false;
-    for(const item of matches){
-      if(waived.test(item)&&!waived.test(expected))return false;
-      if(expected===item){supported=true;continue;}
-      const supplied=descriptors(item);
-      if([...attributes].some(([k,v])=>!v||supplied.has(k)&&supplied.get(k)!==v))return false;
-      if([...attributes].every(([k,v])=>supplied.get(k)===v))supported=true;
-    }
-    return supported;
-  });
+function textMatches(expected,actual,related){
+  const matches=actual.filter(t=>expected===t||related(expected,t));
+  if(matches.some(t=>waived.test(t)&&!waived.test(expected)))return false;
+  const projection=covered(expected,actual);
+  if(projection!==undefined)return projection;
+  if(!matches.length)return false;
+  const attributes=descriptors(expected);
+  let supported=false;
+  for(const item of matches){
+    if(expected===item){supported=true;continue;}
+    // Unmodelled predicates need literal support. An empty set of
+    // attributes cannot turn an overlapping noun into a passing score.
+    if(!attributes.size)continue;
+    const supplied=descriptors(item);
+    if([...attributes].some(([k,v])=>!v||supplied.has(k)&&supplied.get(k)!==v))return false;
+    if([...attributes].every(([k,v])=>supplied.get(k)===v))supported=true;
+  }
+  return supported;
 }
 function compareCriteria(plan,actual,related){
   const a=constraints(plan),b=constraints(actual);
@@ -179,8 +183,11 @@ function compareCriteria(plan,actual,related){
   }
   for(const [metric,r] of b.values)if(!a.values.has(metric))
     return unknown('当前评价有「'+metric+r.display+'」，蓝图未找到同一指标的要求。');
-  if(!textMatches(a.qualitative,b.qualitative,related))
-    return unknown('文字评分要求未逐项对应，需核对评价对象、条件和表述方向。');
+  const gap=a.qualitative.find(t=>!textMatches(t,b.qualitative,related));
+  if(gap){
+    const reference=/^[\u4e00-\u9fff、]{2,48}$/u.test(gap)?'「'+gap+'」':'';
+    return unknown('蓝图中的文字评分要求'+reference+'未逐项对应，请核对评价对象、条件和表述方向。');
+  }
   return {standard:true,kind:'matched'};
 }
 module.exports={compareCriteria};

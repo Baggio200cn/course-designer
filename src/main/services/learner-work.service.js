@@ -16,6 +16,7 @@ const general=new RegExp([
 ].join('|'),'g');
 const {canonical:normalize,unannotated}=require('./learner-vocabulary.service');
 const {compareCriteria}=require('./criterion-compatibility.service');
+const {revokes}=require('./criterion-evidence.service');
 // A match must include a content-bearing phrase. Common schoolwork,
 // product-format, operation and grading words carry no object identity.
 function terms(t){
@@ -76,8 +77,9 @@ function profile(unit,key){
   return {action,delivery,rubric,absent:!delivery.some(observable)};
 }
 function activeCriteria(value){
-  return content(value).flatMap(t=>t.split(/[。；;！？\n]/)).map(t=>t.trim())
-    .filter(t=>t&&concrete(t)&&validity(t)==='active'&&!/无须|不作为|不评|不考核|不再要求|不用考查|不作要求|不计分|取消|未采用/.test(t));
+  const raw=content(value).flatMap(t=>t.split(/[。；;！？\n]/)).map(t=>t.trim()).filter(Boolean);
+  const active=raw.filter(t=>concrete(t)&&validity(t)==='active'&&!/无须|不作为|不评|不考核|不再要求|不用考查|不作要求|不计分|取消|未采用/.test(t));
+  return {active,raw};
 }
 function supports(rubric,work,objective){
   const planned=activeCriteria(work.flatMap(a=>[a.rubric,a.criteria,a.experiment?.acceptance,a.lab?.acceptance]));
@@ -90,7 +92,9 @@ function supports(rubric,work,objective){
       terms(s).some(noun=>normalize(objective).includes(noun))&&
       operations(t).some(op=>operations(s).includes(op)&&operations(objective).includes(op));
   }
-  const checks=compareCriteria(planned,rubric.filter(t=>!submit.test(t)),related);
+  if(revokes([...planned.raw,...rubric.raw],planned.active))
+    return {standard:false,reason:'后文有撤销、暂缓或不计分的说明，请核对当前生效的评价要求。'};
+  const checks=compareCriteria(planned.active,rubric.active.filter(t=>!submit.test(t)),related);
   return checks||{standard:false,reason:'蓝图没有可逐项比对的评价要求。'};
 }
 function outcomeMatches(item,source,intended){
