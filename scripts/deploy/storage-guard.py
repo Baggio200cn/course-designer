@@ -179,11 +179,12 @@ def inspect_and_prune(root, apply=False, free_reader=None, now=None, lock_path=L
     target = max(12 * GIB, release_reserve)
     result = {'at': dt.datetime.now(dt.timezone.utc).isoformat(), 'apply': apply,
               'status': 'checking', 'deleted': [], 'candidates': [], 'protected': [],
-              'triggerBytes': trigger, 'targetBytes': target}
+              'triggerBytes': trigger, 'targetBytes': target, 'warningGoalBytes': 30 * GIB}
     try:
         root = safe_path(root)
         with deployment_lock(lock_path):
             available = free_reader()
+            result['warning'] = 'below-planning-target' if available < 30 * GIB else None
             result['freeBeforeBytes'] = available
             result['freeAfterBytes'] = available
             if available >= trigger:
@@ -265,7 +266,10 @@ def main():
     args = parser.parse_args()
     if args.release_reserve_gib < 0:
         parser.error('--release-reserve-gib must be nonnegative')
-    result = inspect_and_prune(args.root, args.apply, release_reserve=args.release_reserve_gib * GIB)
+    # An old installed timer may still pass --apply. The production backup tree stays read-only.
+    observe_only = Path(args.root).resolve() == Path('/opt/yuke').resolve()
+    result = inspect_and_prune(args.root, args.apply and not observe_only, release_reserve=args.release_reserve_gib * GIB)
+    result['backupObservationOnly'] = observe_only or not args.apply
     print(json.dumps(result, ensure_ascii=False), flush=True)
     try:
         write_receipt(args.root, result)
