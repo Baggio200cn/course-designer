@@ -4,6 +4,7 @@
 const {baseValue}=require('./review-equation.service');
 const {canonical}=require('./learner-vocabulary.service');
 const {covered,splitList}=require('./criterion-evidence.service');
+const {checkStatus}=require('./criterion-status.service');
 
 const aliases=new Map(Object.entries({
   mm:'毫米',cm:'厘米',m:'米',km:'千米',kg:'千克',g:'克',s:'秒',min:'分钟',h:'小时',
@@ -170,10 +171,12 @@ function textMatches(expected,actual,related){
   }
   return supported;
 }
-function compareCriteria(plan,actual,related){
+function compareCriteria(plan,actual,related,sources=[['蓝图',plan],['本项评价',actual]]){
   const a=constraints(plan),b=constraints(actual);
   if(!a.numeric&&!b.numeric&&!a.qualitative.length)return null;
   const unknown=reason=>({standard:false,reason,kind:'unverified'});
+  const reason=checkStatus(a,sources,pieces);
+  if(reason)return unknown(reason);
   if(a.invalid||b.invalid)return unknown('评分条件的数值、单位或适用范围尚不能完整核对。');
   for(const [metric,r] of a.values){
     const candidate=b.values.get(metric);

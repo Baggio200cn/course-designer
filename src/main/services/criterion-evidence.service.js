@@ -60,24 +60,9 @@ function covered(expected,actual){
   return fields.items.every(x=>!!x&&seen.has(x));
 }
 
-// Revocations in a later sentence must be examined before inactive
-// sentences are discarded. An unrelated exclusion cannot revoke this rule.
-const withdrawn=/取消|撤销|撤回|暂缓|作废|废止|暂停|不再(?:要求|采用|核对|检查|考核|评分|计分|评价|实施)|不(?:作为|考核|计分|计入|计成绩|评价|评判|评分|作要求)|免(?:评|考)|尚待确认|待(?:确认|批准|核准)|(?:获批|审批|批准|审核|核准)后(?:才|方)/u;
-const generic=/上述|以上|前述|所有|全部|(?:[本此该这上]|前一)(?:条|项|个|处|一项|一条)?(?:标准|规定|要求|条件|规则|限制|指标|项目|得分|评分)|^(?:该项|此项|该条|此条)/u;
-function revokes(clauses,requirements){
-  const basis=requirements.map(clean);
-  for(const raw of clauses){
-    const t=clean(raw);
-    if(!withdrawn.test(t))continue;
-    if(generic.test(t))return true;
-    const topic=t.replace(withdrawn,'').replace(/本(?:期|轮|次|节|课|学期)|目前|暂时?|已经?|现已|现行|一律|不再|暂不|已|不再作为|改为|作为|的|评分|计分|打分|标准|要求|考核|依据|限制|条件|这条|该项|该条|核查|规则|指标|成绩|规定|检查|此项|[。，,；;：:]/gu,'');
-    if(!topic||basis.some(ref=>ref.includes(topic)))return true;
-  }
-  return false;
-}
 function splitList(statement){
   // The enumeration mark groups the objects of one verb, but can also
   // separate two full criteria (including two numerical comparisons).
   return record.test(statement)&&!/[0-9]/.test(statement)?[statement]:statement.split('、');
 }
-module.exports={covered,revokes,splitList};
+module.exports={covered,splitList};

@@ -16,7 +16,6 @@ const general=new RegExp([
 ].join('|'),'g');
 const {canonical:normalize,unannotated}=require('./learner-vocabulary.service');
 const {compareCriteria}=require('./criterion-compatibility.service');
-const {revokes}=require('./criterion-evidence.service');
 // A match must include a content-bearing phrase. Common schoolwork,
 // product-format, operation and grading words carry no object identity.
 function terms(t){
@@ -92,9 +91,8 @@ function supports(rubric,work,objective){
       terms(s).some(noun=>normalize(objective).includes(noun))&&
       operations(t).some(op=>operations(s).includes(op)&&operations(objective).includes(op));
   }
-  if(revokes([...planned.raw,...rubric.raw],planned.active))
-    return {standard:false,reason:'后文有撤销、暂缓或不计分的说明，请核对当前生效的评价要求。'};
-  const checks=compareCriteria(planned.active,rubric.active.filter(t=>!submit.test(t)),related);
+  const checks=compareCriteria(planned.active,rubric.active.filter(t=>!submit.test(t)),related,
+    [['蓝图',planned.raw],['本项评价',rubric.raw]]);
   return checks||{standard:false,reason:'蓝图没有可逐项比对的评价要求。'};
 }
 function outcomeMatches(item,source,intended){
