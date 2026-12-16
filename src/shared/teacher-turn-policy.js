@@ -17,11 +17,11 @@ function generalRead(instruction){
 // Parse what may change separately from when a change is allowed. Only a
 // positively identified editing target may override a *disjoint* hold.
 // The result is an upper bound on a proposal; it never authorizes saving.
-const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更新|调整|润色|优化|补写|改动|换成|替换|精简|缩短|改|动笔|动手|动(?!画|作|物|态))/;
-const withhold=/(?:不必|无须|不用|不要|别|勿|禁止|不得|不许|不准|先不|暂不|暂时不|无需|不再|不)(?:再|直接|擅自|着急|急着|继续|进行|去)?$/;
+const editVerb=/(?:修改|修订|改写|改稿|重写|编辑|起草|生成|更新|调整|润色|优化|补写|补充|补全|补齐|补上|补足|增加|写入|新增|加入|完善|改进|统一|改动|换成|替换|精简|缩短|改|动笔|动手|动(?!画|作|物|态))/;
+const withhold=/(?:不必|无须|不用|不要|(?<!特|分|个|区|另|鉴|识)别|勿|禁止|不得|不许|不准|先不|暂不|暂时不|无需|不再|不)(?:再|直接|擅自|着急|急着|继续|进行|去)?$/;
 const postponement=/(?:待|等(?:到)?|在).{0,14}(?:点头|批准|许可|确认|同意|审核|授权|回复|决定|说可以|通知)(?:后|之后|之前|再|才|时|[，。；,]|$)|(?:确认|批准|同意|授权|点头|回复)(?:之后|后|前|之前)(?:再|才|方|不要|不能)/;
 const noChanges=/(?:不变|不动|保持原样|照旧|原封不动|保留(?:原样|现状)?|维持原状|不作改动|保持不变)/;
-const partPattern=/副标题|(?:主|页|课)?标题|题目名|题名|正文|原文|内容|讲稿|口播|画面|配图|旁白|课时|时长|分值|评分标准|答案/g;
+const partPattern=/副标题|(?:主|页|课)?标题|题目名|题名|正文|原文|内容|讲稿|口播|画面|插图|配图|图片|视频|音频|动画|仿真成品|实验成品|旁白|课时|时长|分值|评分标准|答案/g;
 function partName(x){
   if(x==='副标题')return 'subtitle';
   if(/标题|题目名|题名/.test(x))return 'title';
@@ -35,7 +35,7 @@ function resolveEdit(instruction){
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
   const clauses=raw.split(/[，。！？；,;!?\n]|(?:但(?:是)?|并且|同时|而)(?=不|别|只|仅|请|保留|暂)/).filter(Boolean);
-  let intentional=false,globalStop=false;
+  let intentional=false,globalStop=false,localStop=false;
   for(const clause of clauses){
     const action=editVerb.exec(clause);
     const parts=(clause.match(partPattern)||[]).map(partName);
@@ -43,6 +43,7 @@ function resolveEdit(instruction){
     const negative=action&&withhold.test(before);
     const hold=negative||noChanges.test(clause);
     if(hold){
+      if(negative)localStop=true;
       if(!parts.length&&negative&&!/其他|其余|别的/.test(clause))globalStop=true;
       if(!/其余内容|其他内容|其他部分/.test(clause))for(const name of parts)kept.add(name);
     }else if(action){
@@ -57,7 +58,9 @@ function resolveEdit(instruction){
   const independent=narrow&&kept.size&&[...kept].every(k=>!edited.has(k));
   const general=independent?clauses.filter(c=>!(c.match(partPattern)||[]).map(partName).some(k=>kept.has(k))).join('，'):raw;
   if(generalRead(general))return closed;
-  if(!intentional&&kept.size)return closed;
+  // A preservation clause is a constraint on an explicitly requested action,
+  // including a draft button. It is never itself an approval or a general veto.
+  if(!intentional&&localStop)return closed;
   return {readOnly:false,allowed:narrow?[...edited]:null,protected:[...kept]};
 }
 const explicitRead=instruction=>resolveEdit(instruction).readOnly;
