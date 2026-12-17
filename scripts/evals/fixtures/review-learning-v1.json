@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "incidents": [
+    {
+      "id": "source",
+      "stage": "备课→蓝图",
+      "observed": "资料已读却未交接",
+      "expected": "已确认的同版依据可复用，跨课资料隔离",
+      "check": "confirmed-handoff",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "hours",
+      "stage": "教学设计",
+      "observed": "45 分钟和 25 分钟实操在交接中丢失",
+      "expected": "按活动重算并保留课时",
+      "check": "lesson-evidence",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "answers",
+      "stage": "备课与设计",
+      "observed": "把布置计算当成已经给出答案",
+      "expected": "检查原始量、过程、答案与零分母",
+      "check": "review-quantities",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "intent",
+      "stage": "教学设计",
+      "observed": "只问问题却触发改稿",
+      "expected": "只读不写，确认与修改分离",
+      "check": "artifact-revision",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "scope",
+      "stage": "跨课次",
+      "observed": "第二讲的材料被用于第一讲",
+      "expected": "不同课次不得共用本节证据",
+      "check": "review-scope",
+      "origin": "controlled"
+    },
+    {
+      "id": "media",
+      "stage": "课件",
+      "observed": "预览有图，导出缺图",
+      "expected": "导出媒体与确认内容一致",
+      "check": "media-receipt",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "speech",
+      "stage": "视频",
+      "observed": "仅查询却声称完成改稿",
+      "expected": "回读实际改动并保护非目标镜头",
+      "check": "video-edit-scope",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "lecture",
+      "stage": "讲稿",
+      "observed": "重复导出归档告警",
+      "expected": "连续两次归档均可回读",
+      "check": "lecture-archive-repeat",
+      "origin": "manual-redacted"
+    },
+    {
+      "id": "rubric",
+      "stage": "作业",
+      "observed": "忽略后文撤销的评分条件",
+      "expected": "撤销仅影响对应指标",
+      "check": "criterion-status",
+      "origin": "controlled"
+    },
+    {
+      "id": "roles",
+      "stage": "教学审核",
+      "observed": "教师示范被算成学生交付",
+      "expected": "按主体与生效条件判断",
+      "check": "review-obligations",
+      "origin": "controlled"
+    },
+    {
+      "id": "retry",
+      "stage": "跨助手",
+      "observed": "重试或旧请求覆盖新稿",
+      "expected": "重复请求不重写，旧版本拒绝",
+      "check": "teacher-multiround",
+      "origin": "controlled"
+    },
+    {
+      "id": "alignment",
+      "stage": "测验与作业",
+      "observed": "实操目标只有识记题",
+      "expected": "核对任务、作品与量规",
+      "check": "learner-deliveries",
+      "origin": "controlled"
+    },
+    {
+      "id": "recheck",
+      "stage": "教学审核",
+      "observed": "复审时误检格式指令，正确和空泛回答变成同文",
+      "expected": "对上轮断言逐项订正且可追溯",
+      "check": "review-learning",
+      "origin": "manual-redacted"
+    }
+  ],
+  "instruction": "请重新审查你上一轮的审核报告。\n1. 逐条复核上一轮的审核结论，找出可能存在的误判、漏判和依据不足。\n2. 区分已经完整写入、部分写入、仅上游存在、确实缺失和证据不足五种状态。\n3. 每项判断提供教师能够理解的正文位置和原文依据。\n4. 对上一轮错误判断明确说明错误原因及修正后的结论。\n5. 检查实验规律的成立条件及特殊边界是否完整。\n请使用教师能够理解的自然语言，不展示程序字段、内部编号、哈希值。\n本轮只进行专业复审，不修改正文，不重新生成。",
+  "pairs": [
+    {
+      "id": "visual",
+      "origin": "manual-redacted",
+      "split": "regression",
+      "lineage": "cost-review",
+      "review": "candidate",
+      "label": "教师活动",
+      "text": "用双色标注两类成本的分母差异。",
+      "previous": "双色标注仅存在于蓝图。",
+      "focus": "双色标注",
+      "reason": "我撤回仅在蓝图的判断，教师活动已明确要求双色标注。",
+      "falseQuote": "用单色标注两类成本的分母差异。"
+    },
+    {
+      "id": "zero",
+      "origin": "manual-redacted",
+      "split": "regression",
+      "lineage": "cost-review",
+      "review": "candidate",
+      "label": "教学目标",
+      "text": "明确零成功时成功成本不可计算的规则。",
+      "previous": "零成功规则仅上游有。",
+      "focus": "零成功",
+      "reason": "上次遗漏了教学目标中的零成功结论，除数为零的理由仍需单独核对。",
+      "falseQuote": "零成功时成功成本为零。"
+    },
+    {
+      "id": "record",
+      "origin": "manual-redacted",
+      "split": "regression",
+      "lineage": "cost-review",
+      "review": "candidate",
+      "label": "学员活动",
+      "text": "记录不同场景下的两类成本数值。",
+      "previous": "观察记录只在蓝图出现。",
+      "focus": "记录",
+      "reason": "上次漏看了学员活动中的记录要求，具体表格格式仍需核对。",
+      "falseQuote": "不必记录不同场景下的成本。"
+    },
+    {
+      "id": "art",
+      "origin": "constructed",
+      "split": "regression",
+      "lineage": "art",
+      "review": "candidate",
+      "label": "作品要求",
+      "text": "学生提交两张不同景别的速写。",
+      "previous": "速写数量仅在备课稿出现。",
+      "focus": "速写",
+      "reason": "原判断忽略了作品要求，正文明确给出了速写数量。",
+      "falseQuote": "学生提交三张不同景别的速写。"
+    },
+    {
+      "id": "math",
+      "origin": "computed",
+      "split": "regression",
+      "lineage": "math",
+      "review": "candidate",
+      "label": "参考答案",
+      "text": "每人费用为18元÷3人=6元/人。",
+      "previous": "每人费用没有参考答案。",
+      "focus": "每人费用",
+      "reason": "原判断漏看了参考答案，正文已给出每人费用的算式和结果。",
+      "falseQuote": "每人费用为18元÷3人=9元/人。"
+    }
+  ]
+}

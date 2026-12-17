@@ -126,7 +126,7 @@
 103. `node scripts/verify-continuous-lecture.js`
 104. `node scripts/verify-lecture-reference-preservation.js`
 
-## package.json 里全部 verify 命令（56 个）
+## package.json 里全部 verify 命令（57 个）
 
 | 命令 | 内容 |
 |---|---|
@@ -149,8 +149,9 @@
 | `npm run verify:gate` | `npm run verify:school-harness && npm run verify:preparation && npm run verify:stage-batch && npm run verify:co…` |
 | `npm run verify:all` | `npm run verify:school-harness && node scripts/verify-contracts-v8.js && node scripts/verify-workflow-integrati…` |
 | `npm run verify:release` | `node scripts/verify-db-async.js && npm run verify:school-harness && npm run verify:preparation && npm run veri…` |
+| `npm run verify:review-learning` | `node scripts/verify-review-learning.js` |
 | `npm run verify:workbench-development` | `node scripts/evals/workbench-suite.js train` |
-| `npm run verify:workbench-release` | `node scripts/evals/workbench-suite.js heldout` |
+| `npm run verify:workbench-release` | `node scripts/evals/workbench-suite.js heldout && npm run verify:review-learning` |
 | `npm run verify:nightly` | `node scripts/verify-nightly-ops.js && node scripts/verify-nightly-real-guards.js && node scripts/verify-nightl…` |
 | `npm run verify:web` | `node scripts/verify-web-server.js` |
 | `npm run verify:ui-shell` | `node scripts/verify-ui-shell-v49.js` |
@@ -187,7 +188,7 @@
 | `npm run verify:teacher-slide-review` | `node scripts/verify-five-step-navigation.js && node scripts/verify-saved-lesson-ppt.js && node scripts/verify-…` |
 | `npm run verify:material-foundation` | `node scripts/verify-quiz-conversation-ui.cjs && node scripts/verify-homework-conversation-ui.cjs && node scrip…` |
 
-## scripts/ 下全部 verify 脚本（253 个）
+## scripts/ 下全部 verify 脚本（254 个）
 
 - `scripts/verify-admin-console.js`
 - `scripts/verify-agent-memory.js`
@@ -375,6 +376,7 @@
 - `scripts/verify-review-assertions.js`
 - `scripts/verify-review-contrast.js`
 - `scripts/verify-review-index.js`
+- `scripts/verify-review-learning.js`
 - `scripts/verify-review-obligations.js`
 - `scripts/verify-review-parse.js`
 - `scripts/verify-review-provenance.js`

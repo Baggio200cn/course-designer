@@ -175,7 +175,7 @@ function register(ipcMain, getDeps) {
           tasks:alignment.fulfilment?.map(r=>({objective:r.title,kind:r.kind,status:r.state,criteria:!!r.withCriteria?.length,reason:r.reason||r.criteriaReason}))},
         stage:p.stage, version:p.version, instruction, screenshotObservation:screenshotText, prep, blueprintEvidence,
         notebookId:p.notebookId, lessonNumber:['schedule','report'].includes(p.stage)?undefined:p.lessonNumber,
-        previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, 2400) : undefined,
+        previousAnswer: typeof p.previousAnswer === 'string' ? p.previousAnswer.slice(0, require('../../services/review-recheck.service').limit + 1) : undefined,
         fields:(field && !whole ? [field] : revisionFields(p.stage,a.content,true)).map(x=>({
           ...x,...require('../../services/review-scope.service').sourceMeta(a.content,x.path)
         })),

@@ -59,6 +59,12 @@ function transitions(currentRows, previousRows, currentDay, previousDay) {
 async function main() {
   const expected = require('./cases').casesFor({ suite: 'smoke', split: 'all' });
   const plan = { cases: preflight(expected), controls: negativeControls(), provider: 'moma' };
+  // Run offline review controls before opening a provider budget.
+  const review = await require('./review-learning').measure();
+  require('./review-reference').verify();
+  plan.review = { library:review.library, counts:review.counts, pairs:review.denominator, approved:review.approved };
+  if (!review.denominator || Object.values(review.counts).some(n=>n!==review.denominator))
+    throw Error('复审离线对照未通过，请运行 npm run eval:review-learning 核对逐项结果');
   if (process.argv.includes('--preflight-only')) {
     process.stdout.write(JSON.stringify({ ...plan, paidCalls: 0 }, null, 2) + '\n');
     return;
