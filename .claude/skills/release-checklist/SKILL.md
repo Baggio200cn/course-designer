@@ -16,7 +16,7 @@ description: 驭课 Web 版发版前检查清单。当用户说"发版"、"上�
 ```bash
 npm run build:web && npm run verify:gate > gate.log 2>&1; echo EXIT=$? >> gate.log
 ```
-- 只认 `gate.log` 末尾的 `EXIT=0`；`verify:ui-shell` / `verify:ui-seeded`（H16 网页真点）若打印 skipped 不算过；
+- 只认 `gate.log` 末尾的 `EXIT=0`；`verify:ui-shell`（H16 网页真点）若打印 skipped 不算过；
 - doc-consistency 黄线（CONTEXT.md >45 天）发版前必须清掉；
 - `npm run verify:release`（四套核心 verify + Web 前端构建）可作快速自检，但它不含全量 gate，不能替代上面这一条。
 

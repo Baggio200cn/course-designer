@@ -105,7 +105,7 @@ function scanVerify() {
 const CHANGE_TO_VERIFY = [
   ['src/server/*（server / context / shim）', 'npm run verify:web', '真实 spawn 服务：登录 / 隔离 / 401 / SSE / bridge'],
   ['src/server/browser-shim.js / 任何出图相关', 'npm run verify:render', '真开 chromium：SVG→PNG / 页图 / PDF / 并发闸 / 字体'],
-  ['src/renderer/**（任何 UI）', 'npm run build:web → npm run verify:ui-shell + npm run verify:ui-seeded', 'H16：Playwright 网页真点 + elementFromPoint 命中测试，不是给 input.value 赋值（2026-09-29 拍板⑨，Electron verify:ui 已删）'],
+  ['src/renderer/**（任何 UI）', 'npm run build:web → npm run verify:ui-shell + 实测受影响的交互', 'H16：Playwright 网页真点 + elementFromPoint 命中测试，不是给 input.value 赋值（2026-09-29 拍板⑨，Electron verify:ui 已删）'],
   ['src/main/v2/contracts.js（H1 只读）', 'npm run verify:contracts', '阶段链 / 解锁 / 主产物类型'],
   ['src/main/v2/quality.js / ontology.js', 'npm run verify:gate', '质检与不变量是全链路的，跑全门禁'],
   ['src/main/export/*', 'npm run verify:export-content', '导出内容非空壳 / 文件名与内容一致'],

@@ -1312,7 +1312,7 @@ async function partH() {
 // ═══ I 段 · D2 样章改动 → 偏好 · 一句话引导全环节化（2026-09-30 · 方案 §5 D2 判据）═══
 //   假生成叶子之外全用真的（课程会话 Act / Worker 段 / 批量运行单 / 整节单 / 偏好服务 / 反馈台账）。
 //   注入探针：每个生成叶子被调时，用真生成器同一个注入口（knowledge-graph.contextInjectionText）按该节该环节算一遍——
-//   真生成器把它原样放进 userPrompt（D1 金样对照已证）；真 prompt 层面的逐字检查在 verify-teacher-prefs ⑤（capture --cases steer）。
+//   真生成器把它原样放进 userPrompt（D1 金样对照已证）；可用 capture-gz-golden.js --cases steer --out <dir> 核对实际 prompt。
 const STAGE_CN = { design: '教学设计', ppt: '课件', lecture: '讲稿', quiz: '测验', homework: '作业', video: '微课' };
 async function partI() {
   console.log('\n═══ I 段 · D2 样章改动 → 偏好 · 一句话引导全环节化 ═══\n');

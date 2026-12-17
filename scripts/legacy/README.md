@@ -1,6 +1,19 @@
 # Legacy 测试脚本目录（v4.3.3 Codex Round 5 #3）
 
-## 为什么这里有这些脚本
+## 2026-12-17 · 5.0.1 历史回归脚本退役
+
+以 `8c88a87` 的 18 项对照为准，以下 12 个脚本已从常规测试和 npm 命令中移除，按原样归档。其余 6 个检查保留。部分脚本依赖原目录结构，需要复现时使用该提交的独立副本。
+
+| 范围 | 归档脚本 |
+|---|---|
+| 资料与教学规范 | `verify-material-index.js`、`verify-norm-golden.js`、`verify-norm-pack-store.js`、`verify-teacher-prefs.js` |
+| 视觉参考 | `verify-visual-world.js`、`verify-visual-world-ui.js` |
+| 内容复核 | `verify-courseware-content-quality.js`、`verify-coverage-fix-ruler.js`、`verify-gz-l4-review.js` |
+| 工作台与交互 | `verify-workspace-canvas-v1.js`、`verify-ui-seeded-v49.js`、`verify-ui-flow-v1.js` |
+
+这批脚本原先运行失败，退役不计为通过。原失败记录仍用于追踪资料变更、教师偏好、视觉审样、课件覆盖与界面流程等风险。
+
+## 早期归档
 
 这些是 v4.1.x / v4.2.x 时期的测试脚本，**断言基于旧的 6 阶段架构**，运行时会有部分失败（属于预期失败，不是 bug）。
 

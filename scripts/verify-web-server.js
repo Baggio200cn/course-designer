@@ -223,7 +223,7 @@ async function main() {
     // 2026-09-30 桌面版删除第 2 批：index.js 的主窗口缩成"隐藏广播窗口"——它是 v2:invalidate 推到浏览器的唯一通路
     //   （shim 只把带 preload 的窗口放进广播名单）。以后谁删了它，推送会静默消失、页面不再自动刷新。
     //   真路径：A、B 两个租户各开一条 SSE → A 在单独一门课里保存并**确认**一份进度表产物 → A 收到带该课 notebookId 的
-    //   v2:invalidate，B 一条都收不到。浏览器侧"收到后下游面板真的刷新"由 verify-ui-seeded-v49 真点覆盖。
+    //   v2:invalidate，B 一条都收不到。下游面板收到事件后是否刷新，需另行在浏览器中验证。
     {
       const openSse = (cookie) => {
         const evs = [];

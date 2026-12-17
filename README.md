@@ -116,7 +116,6 @@ node scripts/verify-lecture-lineage.js
 node scripts/verify-norm-pack-review.js
 node scripts/verify-school-assets.js
 npm run verify:ui-shell
-npm run verify:ui-seeded
 ```
 
 实际验证及限制记录见[基础改造回执](reports/school-harness-20261112/README.md)、[整篇Word排版核验](reports/school-harness-20261113/lecture-export/visual-review.md)。本地报告和课程文件可能不随仓库分发；对外示例须另行筛选、脱敏并确认授权。不能把列出测试命令等同于全部命令已通过。

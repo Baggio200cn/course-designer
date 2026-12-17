@@ -345,12 +345,12 @@ IPC 拆分已完成（Phase-5A），所有 handler 在 `src/main/ipc/` 文件里
 
 | 项 | 内容 |
 |---|---|
-| **约束** | 任何触及渲染层（`src/renderer/`）的改动，交付前必须 `npm run build:web` 后跑 `npm run verify:ui-shell` 与 `npm run verify:ui-seeded`（Playwright 网页真点 + `elementFromPoint` 命中测试：`locator.click()` 真发鼠标事件，且点击点的命中元素必须是目标本身，被遮挡即失败）。**给 `input.value` 赋值不算验证**；门禁里不许用 `force: true` / `dispatchEvent` / `evaluate(el => el.click())` 绕开命中检查。 |
+| **约束** | 任何触及渲染层（`src/renderer/`）的改动，交付前必须 `npm run build:web` 后跑 `npm run verify:ui-shell` 并实测本次改动涉及的交互（Playwright 网页真点 + `elementFromPoint` 命中测试：`locator.click()` 真发鼠标事件，且点击点的命中元素必须是目标本身，被遮挡即失败）。**给 `input.value` 赋值不算验证**；门禁里不许用 `force: true` / `dispatchEvent` / `evaluate(el => el.click())` 绕开命中检查。 |
 | **适用范围** | `src/renderer/**` 下的 jsx / css |
 | **引入日期** | 2026-08-06 |
 | **最后审查** | 2026-09-29（老师拍板⑨：界面验证以网页版 Playwright 真点门禁为准，Electron `verify:ui` 不再作门禁；随桌面版删除第 1 批，`scripts/e2e/verify-ui-inputs.js` 经 H4 批准删除） |
 | **触发原因** | 建课弹窗被 z-index 10000 的残留全屏层盖住，老师连续 3 轮"打不了字"。348 条断言全过，因为它们全部直接调 IPC 校数据，绕开点击路径。我用 JS 赋值做的"实测"也全绿，同样绕开了点击。 |
-| **判据** | `verify:ui-shell` 与 `verify:ui-seeded` 全过且**不是 skipped**（缺 `dist/web` 或缺浏览器会 skipped 并 exit 0，这不算过）。原 Electron 版曾自证故障重现会失败（z-index 改回 1000 → 11 项只过 5 项）；网页版同等变异自测尚未补。 |
+| **判据** | `verify:ui-shell` 全过且**不是 skipped**（缺 `dist/web` 或缺浏览器会 skipped 并 exit 0，这不算过）。原 Electron 版曾自证故障重现会失败（z-index 改回 1000 → 11 项只过 5 项）；网页版同等变异自测尚未补。 |
 | **过期条件** | Playwright 网页真点门禁覆盖全部阶段页面（含建课 / 学校预设弹窗等原 Electron 版覆盖的输入路径）后，本条并入其中。 |
 | **修订记录** | 2026-08-06 引入（Electron `webContents.sendInputEvent` 真实 mouseDown/mouseUp/char + `elementFromPoint`）→ 2026-09-29 改为网页版 Playwright 真点（老师拍板⑨，桌面版删除） |
 

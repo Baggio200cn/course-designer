@@ -5,7 +5,7 @@
  *
  * 目的：学校规范包（C1 起）把「五段法 / 版式默认 / 导出主题 / 信息图版式」的判定从 teaching-mode 的正则
  *   迁到包数据。迁移前把广纺织（及 FDE 对照）全链路**发给模型的每一个请求**与**落库产物**冻结成金样，
- *   verify-norm-golden 每次重捕获逐字比对——广纺织回归红线从"口头承诺"变成门禁。
+ *   可通过 --out 捕获到独立目录，与已冻结的请求和产物逐项比对。
  *
  * 怎么捕获（不花钱、不联网、可重复）：
  *   · 真 boot（src/server/boot.install，pglite 内存库，临时数据根）+ 真 handler：进度表 → 设计（第 1、2 节）→ 设计导入 → 课件整节单
@@ -27,7 +27,7 @@
  *
  * 用法：
  *   node scripts/e2e/capture-gz-golden.js --write           重写金样（只在老师批准 prompt 变更后做，并在 DECISIONS 记录）
- *   node scripts/e2e/capture-gz-golden.js --out <dir>       捕获到指定目录（verify-norm-golden 用）
+ *   node scripts/e2e/capture-gz-golden.js --out <dir>       捕获到指定目录，保留冻结样本
  *   环境变量 YUKE_GOLDEN_MUTATE=<prompts 下文件名>：读取该 prompt 时在正中插入 1 个字节（门禁变异自证用）
  */
 const os = require('os');
@@ -47,14 +47,14 @@ const CASES = [
   { id: 'fde', school: '中国移动人工智能研究室', name: '中国移动 AI 研究室 FDE 培训课', minutesPerHour: 60, topics: ['需求澄清与方案设计', '部署托管智能体'], refs: true },
 ];
 
-// 金样之外的对照用例（C2 · 2026-09-30）：不进金样、不写 fixtures，只给 verify-norm-pack-store 用 `--cases bound --out <dir>` 捕获。
+// 金样之外的对照用例（C2 · 2026-09-30）：不进金样、不写 fixtures，通过 `--cases bound --out <dir>` 捕获。
 //   gz-bound-fde：广纺织学校 + 广纺织课程名，但老师**显式选了** cmri-fde（flexible）包——全部链必须走 flexible（与 fde 例同一组 prompt 变体），
 //     且 prompt 带 cmri-fde 的追加规范。任何一个消费点把 normPack 快照丢了，就会按校名落回五段法，这里立刻看得出来。
 const EXTRA_CASES = [
   { id: 'gz-bound-fde', school: '广州市纺织服装职业学校', name: '服装产品传播', minutesPerHour: 40, topics: ['服装产品传播起源', '服装产品传播渠道'], refs: true, normPackId: 'cmri-fde', materialOf: 'gz-full' },
 ];
 
-// 老师偏好对照用例（D1 · 2026-09-30）：不进金样，只给 verify-teacher-prefs 用 `--cases prefs --out <dir>` 捕获。
+// 老师偏好对照用例（D1 · 2026-09-30）：不进金样，通过 `--cases prefs --out <dir>` 捕获。
 //   gz-prefs = gz-full 原样（同租户名、同素材、同课程字段），只多带 notebook.teacherPrefs——
 //   六条注入链的 userPrompt 去掉偏好块后必须与金样 gz-full 逐字相等；其余链（进度表 / 导入 / 判官 / 报告）逐字相等。
 const PREFS_AT = '2026-09-30T01:00:00.000Z';
@@ -74,7 +74,7 @@ const PREFS_CASES = [
 const PREFS_EMPTY_CASES = [
   { ...CASES[0], id: 'gz-prefs-empty', tenantAs: 'gz-full', materialOf: 'gz-full', teacherPrefs: { v: 1, items: PREFS_CASES[0].teacherPrefs.items.filter((x) => x.status !== 'active') } },
 ];
-// 一句话引导对照用例（D2 · 2026-09-30）：不进金样，只给 verify-teacher-prefs 用 `--cases steer --out <dir>` 捕获。
+// 一句话引导对照用例（D2 · 2026-09-30）：不进金样，通过 `--cases steer --out <dir>` 捕获。
 //   gz-steer = gz-full 原样（金样 20 条链不带偏好、必须与金样逐字相等），全链跑完后逐环节模拟「第 1 节该件 steer 一句话」：
 //   偏好由课程会话同一个函数 course-flow.handlers.steerPrefInput 构造（按节 lessonScope=[1]、stages=[该环节]、生效）→ 写进课程 →
 //   重跑第 1 节该环节（steer-<环节>-L1）与第 2 节该环节（steer-<环节>-L2）；最后把课件那条「升为全课」再跑第 2 节课件（steer-ppt-L2-course）。
@@ -744,7 +744,7 @@ function writeGolden(dir, golden) {
   fs.mkdirSync(dir, { recursive: true });
   const texts = {};
   const keep = (s) => { const h = sha256(s); texts[h] = s; return h; };
-  const manifest = { version: golden.version, note: '由 scripts/e2e/capture-gz-golden.js --write 生成；勿手改。比对见 scripts/verify-norm-golden.js', violations: golden.violations, unknownPrompts: golden.unknownPrompts, cases: {} };
+  const manifest = { version: golden.version, note: '由 scripts/e2e/capture-gz-golden.js --write 生成；勿手改。用 --out 指定独立目录捕获对照结果', violations: golden.violations, unknownPrompts: golden.unknownPrompts, cases: {} };
   for (const [cid, chains] of Object.entries(golden.cases)) {
     manifest.cases[cid] = {};
     fs.mkdirSync(path.join(dir, cid), { recursive: true });
