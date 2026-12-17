@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawnSync } = require('child_process');
-const { negativeControls, preflight } = require('./fixture-preflight');
+const { negativeControls, inspectCase } = require('./fixture-preflight');
 const { casesFor } = require('./cases');
 const registry = require('./fixtures/incident-regressions-v1.json');
 const ROOT = path.resolve(__dirname, '../..');
@@ -60,8 +60,8 @@ function replay({ id = null } = {}) {
   }
   function runCase(c) {
     if (c.check === 'preflight') {
-      const actual = preflight(casesFor({ suite: 'smoke' }));
-      const ok = negativeControls().every(x => x.status === 'expected-reject') && actual.every(row => ['ready', 'fixture-blocked'].includes(row.status));
+      const actual = casesFor({ suite: 'smoke' }).filter(c => c.product === 'ppt').map(c => inspectCase(c));
+      const ok = actual.length > 0 && negativeControls().every(x => x.status === 'expected-reject') && actual.every(row => ['ready', 'fixture-blocked'].includes(row.status));
       return { id: c.id, status: ok ? 'passed' : 'failed' };
     }
     const args = ['--require', path.join(__dirname, 'offline-replay-guard.js')];

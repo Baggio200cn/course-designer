@@ -35,7 +35,7 @@ const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '../..');
 const R = (p) => require(path.join(ROOT, p));
 const { casesFor, courseFixture, anchorPath, loadApprovedAnchor, DEFAULT_TEXT_EP } = require('./cases');
-const { preflight, referenceSnapshot } = require('./fixture-preflight');
+const { preflight, inspectCase, referenceSnapshot } = require('./fixture-preflight');
 const graders = require('./graders');
 const { gradeCtxOf, repairsOf } = require('./context');
 
@@ -207,8 +207,10 @@ async function main() {
     .filter(item => !selected.length || selected.includes(item.id));
   if (selected.length && new Set(selected).size !== cases.length) throw new Error('--case-ids 含未知或不在指定范围内的题号');
   if (!cases.length) throw new Error('没有匹配的考题');
-  const planned = preflight(cases);
-  if (process.argv.includes('--preflight-only')) {
+  const standaloneCheck = process.argv.includes('--preflight-only');
+  const nightly = process.env.EVAL_NIGHTLY_PHASE === 'generation' && !standaloneCheck;
+  const planned = nightly ? [] : preflight(cases);
+  if (standaloneCheck) {
     process.stdout.write(JSON.stringify(planned, null, 2) + '\n');
     return;
   }
@@ -278,7 +280,10 @@ async function main() {
 
     /** 一道题：新租户 + 新课程 + 进度表 + 上游锚 → 生成 → 取产物 */
     async function runOne(c, repeat) {
-      if (blocked.has(c.id)) return blockedResult(c);
+      if (nightly) {
+        const check = inspectCase(c);
+        if (check.status !== 'ready') return { artifact:null, errorKind:check.status, error:check.reason, calls:[] };
+      } else if (blocked.has(c.id)) return blockedResult(c);
       const fx = courseFixture(c.course);
       const tenant = `YK-EVAL-${c.course}-${Date.now().toString(36)}-${(seq += 1)}`;
       const db = () => Pg.fromTenant(tenant);
