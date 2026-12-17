@@ -16,6 +16,7 @@
  */
 
 const path = require('path');
+const reportVersion=require('../../services/report-version.service');
 const { dialog } = require('../../host/electron');
 const reportSvc = require('../../services/report.service');
 const { resolveProviderConfig, createAiClientByConfig } = require('../../api/provider-config');
@@ -211,7 +212,7 @@ function register(ipcMain, getDeps) {
         success: true,
         data: {
           notebookId,
-          artifactId: artifact?.id,
+          ...await reportVersion.readBack(db,notebookId,artifact?.id,result.data.report,false),
           report: result.data.report,
         },
       };
@@ -230,9 +231,11 @@ function register(ipcMain, getDeps) {
       if (!db) throw new Error('Database not initialized');
       const notebookId = Number(payload.notebookId);
       if (!Number.isFinite(notebookId) || notebookId <= 0) return { success: false, error: 'notebookId 无效' };
+      require('../../services/discussion-safety.service').draftOnly(payload);
       const instruction = String(payload.instruction || '').trim();
       if (!instruction) return { success: false, error: '请输入修改指令（例如：特色部分突出素材直连；第四章再精炼一点）' };
       const current = payload.currentReport;
+      if(payload.artifactId)reportVersion.check(await pickReportArtifact(notebookId),payload);
       if (!current || typeof current !== 'object' || !current.courseName) return { success: false, error: '当前没有可修改的报告——请先生成' };
       const config = await resolveProviderConfig({ payload, db });
       const aiClient = createAiClientByConfig(config);
@@ -241,7 +244,8 @@ function register(ipcMain, getDeps) {
       const path2 = require('path');
       const systemPrompt = fs2.readFileSync(path2.join(__dirname, '../../../prompts/report-chat-patch.md'), 'utf8');
       const { dossier, ...editable } = current;   // dossier 不进 AI 输入（体积大且不许改）
-      const userPrompt = [`## 老师指令\n${instruction}`, '', '## 当前报告 JSON（按指令局部修改，返回完整 JSON）', JSON.stringify(editable).slice(0, 18000)].join('\n');
+      if(JSON.stringify(editable).length>18000)throw Error('当前正文超出整稿修订容量，请按章节核对。未截断原稿。');
+      const userPrompt = [`## 老师指令\n${instruction}`, '', '## 当前报告 JSON（按指令局部修改，返回完整 JSON）', JSON.stringify(editable)].join('\n');
       let parsed;
       try {
         const raw = await aiClient.chatJson({ systemPrompt, userPrompt, temperature: 0.3, maxTokens: 9000 });
@@ -264,6 +268,8 @@ function register(ipcMain, getDeps) {
         reflectionAndImprovement: current.reflectionAndImprovement,
         ...(dossier ? { dossier } : {}),
       };
+      if(payload.artifactId)reportVersion.check(await pickReportArtifact(notebookId),payload);
+      if(require('node:util').isDeepStrictEqual(patched,current))throw Error('没有检测到报告改动，原稿已保留。');
       return { success: true, data: { report: patched, patchedAt: new Date().toISOString() } };
     } catch (error) {
       console.error('[v2:reportChatPatch] 异常：', error);
@@ -284,7 +290,10 @@ function register(ipcMain, getDeps) {
 
       let artifact;
       if (artifactId && db.updateArtifact) {
-        artifact = await db.updateArtifact(artifactId, { content: report, status: 'draft' });
+        const current=await pickReportArtifact(notebookId);
+        reportVersion.check(current,payload);
+        artifact = await db.updateArtifact(artifactId, { content: report, status: 'draft', confirmed:false },
+          { expectedRevision:payload.expectedRevision });
       } else {
         // v4.3.3 Codex Round 16：新建路径必须写血缘——否则会产生 sourceArtifactIds=[] 的 invalid
         // implementation_report，触发 artifact-validator 的非空必检（之前的边界 bug）
@@ -313,7 +322,7 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { notebookId, artifactId: artifact?.id, report } };
+      return { success: true, data: { notebookId, ...await reportVersion.readBack(db,notebookId,artifact?.id,report,false), report } };
     } catch (error) {
       console.error('[v2:saveReport] 异常：', error);
       return { success: false, error: error.message };
@@ -331,15 +340,19 @@ function register(ipcMain, getDeps) {
       if (!Number.isFinite(artifactId) || artifactId <= 0) return { success: false, error: 'artifactId 无效' };
       if (!db.updateArtifact) return { success: false, error: 'db.updateArtifact 不存在' };
 
+      const reviewed=await pickReportArtifact(notebookId);
+      reportVersion.check(reviewed,payload);
+      if(reviewed.dirty)throw Error('报告所用资料已更新，请核对最新内容后再确认。');
       await db.updateArtifact(artifactId, {
         confirmed: true,
         status: 'confirmed',
         confirmedAt: new Date().toISOString(),
-      });
+      }, {expectedRevision:payload.expectedRevision});
+      const checked=await reportVersion.readBack(db,notebookId,artifactId,reviewed.content,true);
 
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'report', artifactId, channel: 'v2:confirmReport' });
-      return { success: true, data: { notebookId, artifactId, confirmed: true } };
+      return { success: true, data: { notebookId, ...checked } };
     } catch (error) {
       console.error('[v2:confirmReport] 异常：', error);
       return { success: false, error: error.message };
@@ -356,8 +369,8 @@ function register(ipcMain, getDeps) {
 
       const allArtifacts = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId: id }) : [];
       const reportArtifacts = allArtifacts
-        .filter((a) => a.type === 'implementation_report' && a.stage === 'report')
-        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+        .filter((a) => a.type === 'implementation_report' && a.stage === 'report' && a.status!=='deleted')
+        .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt) || Number(b.id)-Number(a.id));
 
       const latest = reportArtifacts[0] || null;
       return {
@@ -365,6 +378,7 @@ function register(ipcMain, getDeps) {
         data: {
           notebookId: id,
           artifactId: latest?.id || null,
+          version: reportVersion.reference(latest).version,
           report: latest?.content || null,
           confirmed: latest?.confirmed || false,
           status: latest?.status || null,
@@ -385,8 +399,8 @@ function register(ipcMain, getDeps) {
     const { db } = getDeps();
     const items = typeof db.listArtifacts === 'function' ? await db.listArtifacts({ notebookId }) : [];
     const reports = items
-      .filter((a) => a.type === 'implementation_report' && a.stage === 'report')
-      .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
+      .filter((a) => a.type === 'implementation_report' && a.stage === 'report' && a.status!=='deleted')
+      .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt) || Number(b.id)-Number(a.id));
     return reports[0] || null;
   }
 
@@ -398,6 +412,7 @@ function register(ipcMain, getDeps) {
     const notebook = await db.getNotebookById(id);
     if (!notebook) return { success: false, error: 'Notebook not found' };
     const reportArtifact = await pickReportArtifact(id);
+    if(payload.expectedRevision||payload.artifactId)reportVersion.check(reportArtifact,payload);
     if (!reportArtifact) return { success: false, error: '尚未生成实施报告' };
 
     // 2026-08-21 老师「不是应该自动保存在之前存储的目录中吗」：与其他环节一致——
@@ -418,7 +433,11 @@ function register(ipcMain, getDeps) {
       const safe = String(notebook.name || '课程').replace(/[\\/:*?"<>|\r\n]/g, '_');
       outputPath = path.join(dir, `${safe}-教学实施报告.${ext}`);
     }
+    const reviewed=reportVersion.reference(reportArtifact);
+    const scope={...reviewed,expectedRevision:reviewed.version,notebookId:id};
+    reportVersion.check(await pickReportArtifact(id),scope);
     await exportFn({ report: reportArtifact.content, outputPath });
+    reportVersion.check(await pickReportArtifact(id),scope);
 
     if (typeof db.createArtifact === 'function') {
       await db.createArtifact({
@@ -432,7 +451,7 @@ function register(ipcMain, getDeps) {
         confirmed: true,
         storagePath: outputPath,
         previewText: path.basename(outputPath),
-        sourceArtifactIds: [reportArtifact.id],
+        sourceArtifactIds: [reportArtifact.id],metadata:{sourceReportVersion:reviewed.version},
       });
     }
     return { success: true, data: { filePath: outputPath } };
@@ -457,6 +476,7 @@ function register(ipcMain, getDeps) {
       if (!fields.length) return { success: false, error: '没有可保存的修改' };
       const a = await pickReportArtifact(id);
       if (!a) return { success: false, error: '尚未生成实施报告' };
+      reportVersion.check(a,payload);
       const content = JSON.parse(JSON.stringify(a.content || {}));
       const SAFE = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/;
       const BAD = /(^|\.)(__proto__|constructor|prototype)(\.|$)/;
@@ -477,9 +497,11 @@ function register(ipcMain, getDeps) {
         applied += 1;
       }
       if (!applied) return { success: false, error: '字段路径均未通过校验' };
-      await db.updateArtifact(a.id, { content, status: 'edited' });
+      if(applied!==fields.length)throw Error('部分内容无法识别，原报告未改动。');
+      await db.updateArtifact(a.id, { content, status: 'edited', confirmed:false },{expectedRevision:payload.expectedRevision});
+      const checked=await reportVersion.readBack(db,id,a.id,content,false);
       console.log(`[v2:reportApplyEdits] 报告在线编辑保存：${applied} 个字段`);
-      return { success: true, data: { applied } };
+      return { success: true, data: { applied, ...checked } };
     } catch (e) {
       console.error('[v2:reportApplyEdits]', e);
       return { success: false, error: e.message };
@@ -495,8 +517,10 @@ function register(ipcMain, getDeps) {
       const notebook = await db.getNotebookById(id);
       if (!notebook) return { success: false, error: 'Notebook not found' };
       let content = (payload.content && typeof payload.content === 'object') ? payload.content : null;
+      let reference={};
       if (!content) {
         const a = await pickReportArtifact(id);
+        reference=reportVersion.reference(a);
         if (!a) return { success: false, error: '尚未生成实施报告' };
         content = a.content || {};
       }
@@ -515,7 +539,7 @@ function register(ipcMain, getDeps) {
         mediaMode: payload.mediaMode || undefined,
         filesBase: payload.filesBase || '',
       });
-      return { success: true, data: { html } };
+      return { success: true, data: { html, ...reference } };
     } catch (e) {
       console.error('[v2:reportPreviewHtml]', e);
       return { success: false, error: e.message };

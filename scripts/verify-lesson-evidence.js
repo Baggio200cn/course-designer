@@ -20,3 +20,25 @@ const reading=align({...plan,points:[{...point,title:'概括',objective:'概括�
 assert.equal(reading.issues.length,0);
 assert(reading.unknown.includes('概括'));
 console.log('PASS target before task, missing activity, practice evidence, unknown legacy, reading control and question 7 lineage');
+
+const {impactedUnits,observable,practical}=require('../src/main/services/lesson-evidence-graph.service');
+for(const e of ['只答有关样片的单选题','选择题：哪个是实物','不提交操作记录','不要求成品','勾选正确作品','十道面料名称选择题'])assert(!observable(e),e);
+for(const e of ['上交缝好的布片','提交装配视频与实测数据','实拍照片和检测单','操作演示','提交样布并说明针法'])assert(observable(e),e);
+for(const g of ['独立装配开关','按面料裁剪并缝合两块布','亲手实测'])assert(practical(g),g);
+for(const g of ['解释制作流程','列举制作步骤','概括文章要点','了解实操原理'])assert(!practical(g),g);
+const choices={...lesson,activities:[{kind:'practice',minutes:25,pointIds:['skill'],evidence:'只提交十道样片制作选择题的答案',criteria:'全对'}]};
+assert(align(plan,choices).issues.some(s=>s.includes('实际操作')));
+const okGraph=align(plan,lesson,[quiz]);
+const detail=impactedUnits(okGraph,['skill']);
+assert.deepEqual(detail.items.map(i=>i.id),['45/questions/7']);
+assert.equal(detail.unknown.length,9);
+assert.deepEqual(detail.packages,['package/1']);
+assert.deepEqual(impactedUnits(okGraph,['unrelated']).items,[]);
+assert(okGraph.tasks[0].criteria&&okGraph.tasks[0].observable);
+assert.equal(okGraph.sources[0].version,'hash7');
+const deck={stage:'ppt',type:'ppt_outline',confirmed:true,id:84,metadata:{lessonNumber:1},content:{pages:[{pageNumber:3,pointIds:['skill']}]}};
+const upstream={...quiz,id:56,content:{questions:[{sourcePageNumber:3}]}};
+const chain=align(plan,lesson,[deck,upstream,{...quiz,id:100,metadata:{lessonNumber:2}}]);
+assert.deepEqual(impactedUnits(chain,['skill']).items.map(x=>x.id),['84/pages/1','56/questions/1']);
+assert.equal(impactedUnits(chain,['skill']).unknown.length,0);
+console.log('PASS observable practical work vs nominal choice questions; versioned material, page, task, answer, criterion and exact package relation');

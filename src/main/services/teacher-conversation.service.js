@@ -1,4 +1,4 @@
-const preserve=require('../../shared/teaching-preservation');
+const preserve=require('./revision-constraints.service');
 'use strict';
 
 const { fingerprint, withNotebookLock, replace } = require('./course-material-write.service');
@@ -181,6 +181,7 @@ async function generatePreparation(client, options, message, base) {
       if (!clean(data?.reply,1500)) issues.push('回复 reply');
       if (typeof data?.materialDraft==='string' && data.materialDraft.trim().length>5000) issues.push('正文需精简到5000字以内');
       if (!issues.length) {
+        preserve.protect(input.previousMaterialDraft||'',data.materialDraft||'',message);
         prepFields(data.draft,base);
         return data;
       }
@@ -434,8 +435,8 @@ async function blueprint(c, message, previous, deps) {
     const after=protectedItems(plan);
     if(protectedItems(before).some(x=>!after.some(y=>require('node:util').isDeepStrictEqual(x,y))))
       preserve.rejectEdit('重排会改变原教师答案、实验或教学假设，请改为局部增补或回到备课稿修订');
-    preserve.protect(before.lessons,plan.lessons,message);
   }
+  preserve.protect(before?.lessons||[],plan.lessons,message);
   const requested=delivery.wants(message);
   const activities=plan.lessons.flatMap(l=>l.activities);
   if(requested.experiment&&!activities.some(a=>a.experiment))preserve.rejectEdit('未交付实验设计');
@@ -519,9 +520,12 @@ async function turn(db, payload, event, dependencies) {
   const { id, phase } = scope(payload);
   const message = clean(payload.message, 1800), key = clean(payload.key, 80);
   if (!message || !/^[A-Za-z0-9-]{8,80}$/.test(key)) fail('BAD_ARGS', '请发送一条明确的课堂要求。');
+  // A source lookup has a pure reader. Never route it through the draft or repair tools.
+  const lookup=phase==='blueprint'&&!!queryBlueprintEvidence(message);
+  if(!lookup&&require('./review-agreement.service').explicitRead(message))fail('READ_ONLY','本轮只审核，未生成课程草稿。');
   const suppliedScreenshot = screenshot.clean(payload.screenshotText);
   const name = phase === 'prep' ? 'prep.discuss' : 'blueprint.draft';
-  const execute = tool(phase, name);
+  const execute = lookup?(c,text,previous)=>queryBlueprintEvidence(text,previous?.schedule||c.schedule?.content):tool(phase, name);
   const jobId = Number(event?.__job?.id) || null;
   const begin = await withNotebookLock(db, id, async () => {
     const c = await context(db, id, phase);
@@ -544,7 +548,7 @@ async function turn(db, payload, event, dependencies) {
     const screenshotText = prior?.content.screenshotText || suppliedScreenshot;
     const content = { key, phase, message, ...(screenshotText ? { screenshotText } : {}), stamp: c.stamp, status: 'running', startedAt: prior?.content.startedAt || new Date().toISOString() };
     const resumeJobId = prior?.content.stamp === c.stamp && prior.metadata?.jobId !== jobId ? prior.metadata?.jobId : null;
-    const metadata = { tool: name, jobId, resumeJobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
+    const metadata = { tool: lookup?'blueprint.evidence':name, jobId, resumeJobId, tenant: db.tenant || null, attempt: (prior?.metadata?.attempt || 0) + 1 };
     const item = prior ? await db.updateArtifact(prior.id, { content, metadata }) : await db.createArtifact({
       notebookId: id, stage: phaseInfo[phase].stage, type: TYPE, title: phaseInfo[phase].name + '对话', status: 'draft', content, metadata,
     });

@@ -11,6 +11,7 @@
  *   - reflectionAndImprovement（4 项反思改进）
  */
 import React, {useState, useEffect, useRef } from 'react';
+import useTeacherUnderstanding from './useTeacherUnderstanding';
 import AssistantStatusAvatar from './AssistantStatusAvatar';
 import ArtifactPanel from './ArtifactPanel';
 // v4.3.3 新版 · 报告最大化预览
@@ -38,7 +39,31 @@ function textToArr(t) { return String(t || '').split(/\r?\n/).map((s) => s.trim(
 // 2026-08-21 老师建议：实施数据可上传截图/文本文件作证据，汇总进报告（文本走统一解析链，截图尽力 OCR）
 import { readFileToText, IMG_EXT } from './file-ingest';
 
-export default function ReportStage({
+const reportLabels={
+  courseName:'课程',school:'学校',teacher:'教师',academicYear:'学年',semester:'学期',teachingObjectives:'教学目标',
+  skill:'技能',knowledge:'知识',emotion:'素养',keyPointsAndDifficulties:'教学重难点',keyPoints:'重点',
+  difficulties:'难点',preInClassPostFlow:'教学流程',preClass:'课前',inClassPhases:'课中',postClass:'课后',
+  teachingMethods:'教学方法',overallArrangement:'总体安排',informatization:'信息化',platform:'平台',
+  purpose:'用途',tools:'工具',microVideoUsage:'微课应用',phase:'环节',name:'名称',content:'内容',time:'时长',
+};
+function reportChanges(before,after,where='报告'){
+  if(before===after)return [];
+  if((before&&typeof before==='object')||(after&&typeof after==='object')){
+    const left=before&&typeof before==='object'?before:{};
+    const right=after&&typeof after==='object'?after:{};
+    const keys=[...new Set([...Object.keys(left),...Object.keys(right)])];
+    const rows=keys.filter(k=>!k.startsWith('_')&&k!=='dossier').flatMap((k,i)=>
+      reportChanges(left[k],right[k],where+' · '+(reportLabels[k]||('第 '+(i+1)+' 项'))));
+    if(before&&typeof before!=='object')rows.unshift({where,before});
+    if(after&&typeof after!=='object')rows.push({where,after});
+    return rows;
+  }
+  return [{where,before,after}];
+}
+export default function ReportStage(props){
+  return <ReportWorkspace key={props.selectedNotebookId} {...props}/>;
+}
+function ReportWorkspace({
   selectedNotebookId,   // 2026-08-07：实施数据录入需要（存到 notebook.implementationData）
   reportState,
   setReportState,
@@ -89,19 +114,45 @@ export default function ReportStage({
   const [chatInstruction, setChatInstruction] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatReceipt, setChatReceipt] = useState('');
-  const doChatPatch = async (arg) => {
-    const instruction = (typeof arg === 'string' ? arg : chatInstruction).trim();
-    if (!instruction || !report || typeof api?.reportChatPatchV2 !== 'function') return;
-    setChatBusy(true);
-    try {
-      const r = await api.reportChatPatchV2({ notebookId: selectedNotebookId, instruction, currentReport: report });
-      if (!r?.success) { window.alert(`修改失败：${r?.error || '未知'}`); return; }
-      setReportState((prev) => ({ ...prev, report: r.data.report }));
-      setDirty(true);
-      setChatInstruction('');
-      setChatReceipt(`✅ 已按「${instruction}」修改——这是未保存的修改稿，满意请点「💾 保存修改」，不满意继续说指令。`);
-    } finally { setChatBusy(false); }
+  const [proposal,setProposal]=useState(null);
+  const current=useRef(null);
+  const dialogue=useTeacherUnderstanding(api,{notebookId:selectedNotebookId,stage:'report'},
+    [reportState.artifactId,reportState.version,report],chatInstruction,setChatInstruction);
+  current.current=report;
+  useEffect(()=>{current.current=report;return ()=>{current.current=null;};},[report]);
+  const doChatPatch = async arg => {
+    const instruction = (typeof arg==='string'?arg:chatInstruction).trim();
+    if(!instruction||!report||chatBusy||dialogue.working)return;
+    setChatReceipt('');setProposal(null);
+    const {dossier,_dossier,...summaryContext}=report;
+    await dialogue.review(instruction,summaryContext,async summary=>{
+      if(current.current!==report)return;
+      setChatBusy(true);
+      try{
+        const r=await api.reportChatPatchV2({notebookId:selectedNotebookId,artifactId:reportState.artifactId,
+          expectedRevision:reportState.version,instruction:instruction+'\n已确认的理解：'+summary,currentReport:report});
+        if(current.current!==report){setChatReceipt('正在查看的报告已改变，旧候选没有套用。');return;}
+        if(!r?.success||!r.data?.report)throw Error(r?.error||'未取得报告候选。');
+        const rows=reportChanges(report,r.data.report);
+        if(!rows.length)throw Error('没有检测到正文变动，原报告已保留。');
+        setProposal({before:report,after:r.data.report,rows});
+      }catch(error){setChatReceipt(error.message);}
+      finally{setChatBusy(false);}
+    });
   };
+  useEffect(()=>{
+    if(typeof onRegisterActions==='function')onRegisterActions({chat:async text=>{
+      if(!report)throw Error('报告尚未生成。');
+      await doChatPatch(text);
+      return '请在实施报告中核对本轮回复与修改对照。';
+    }});
+  });
+  const offered=proposal&&proposal.before===report;
+  function adoptProposal(){
+    if(!offered||current.current!==report)return;
+    setReportState(prev=>prev.report===report?{...prev,report:proposal.after,confirmed:false}:prev);
+    setDirty(true);setProposal(null);setViewMode('preview');setChatReceipt('候选已放入编辑区。保存后才能交接。');
+  }
 
   useEffect(() => { setDirty(false); }, [reportState.artifactId]);
 
@@ -157,6 +208,7 @@ export default function ReportStage({
     // v4.3.3 导出守卫（老师测试 2026-05-30）：有未保存改动时先提示保存，
     //   避免导出"上次保存版"（不含新改动）——这是老师误以为"内容丢了"的根源。
     //   导出读的是 DB 里最新已保存的报告，先 onSave 落库再导出，保证导出=当前编辑内容。
+    let reference=reportState;
     if (dirty) {
       const ok = window.confirm(
         '当前有未保存修改。导出读取的是"上次保存版"，不含这些新改动。\n\n' +
@@ -165,11 +217,12 @@ export default function ReportStage({
       if (!ok) return;
       // v4.3.3 codex 复审（2026-05-31）：保存失败则保持 dirty 并中止导出，绝不导出"上次保存版"。
       const saved = await onSave();
+      if(saved?.version)reference=saved;
       if (!saved) { window.alert('保存失败，已中止导出。请检查后重试。'); return; }
     }
     setExportingFormat(format);
     try {
-      await handleExportReport(format);
+      await handleExportReport(format,reference);
     } finally {
       setExportingFormat(null);
     }
@@ -355,7 +408,7 @@ export default function ReportStage({
             <button className="v2-btn v2-btn-secondary" onClick={onSave} disabled={saving || !report}>
               {saving ? '⏳ 保存中…' : (dirty ? '💾 保存修改' : '✓ 已保存')}
             </button>
-            <button className="v2-btn v2-btn-secondary" onClick={handleConfirmReport} disabled={!reportState.artifactId}>
+            <button className="v2-btn v2-btn-secondary" onClick={handleConfirmReport} disabled={!reportState.artifactId || dirty || saving || offered || dialogue.working || chatBusy}>
               {reportState.confirmed ? '✓ 已归档' : '确认（归档）'}
             </button>
           </div>
@@ -409,8 +462,17 @@ export default function ReportStage({
                 <input style={{ flex: 1 }} value={chatInstruction} onChange={(e) => setChatInstruction(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !chatBusy) doChatPatch(); }}
                   placeholder="例如：特色部分突出素材直连与引用锚点 / 第二章再精炼一点 / 框架解读改成面向评委的口吻" disabled={chatBusy} />
-                <button className="v2-btn v2-btn-primary" onClick={doChatPatch} disabled={chatBusy || !chatInstruction.trim()}>{chatBusy ? '修改中…' : '让 AI 修改'}</button>
+                <button className="v2-btn v2-btn-primary" onClick={doChatPatch} disabled={chatBusy || dialogue.working || !chatInstruction.trim()}>{chatBusy ? '正在起草…' : '发送'}</button>
               </div>
+              {dialogue.transcript}{dialogue.output}
+              {offered && <section aria-label="报告修改对照">
+                <h4>本轮修改对照 · 尚未采用</h4>
+                {proposal.rows.map(({where,before,after},i)=><div key={i}>
+                  <strong>{where}</strong><p>原文　{String(before??'未填写')}</p><p>拟改　{String(after??'删除')}</p>
+                </div>)}
+                <button disabled={saving||chatBusy} onClick={adoptProposal}>采用到编辑区</button>
+                <button onClick={()=>setProposal(null)}>保留原稿</button>
+              </section>}
               {chatReceipt ? <p className="v2-hint" style={{ marginTop: 6 }}>{chatReceipt}</p> : null}
               {report.dossier ? (
                 <div style={{ marginTop: 10, fontSize: 12, color: '#334155' }}>
@@ -727,11 +789,6 @@ function ReportEditor({ report, outcomes, reflection, updatePath, updateOutcome,
   const obj = report.teachingObjectives || {};
   const kd = report.keyPointsAndDifficulties || {};
 
-  // 批 4：外壳的「让 AI 改」走同一条 reportChatPatch
-  useEffect(() => {
-    if (typeof onRegisterActions !== 'function') return;
-    onRegisterActions({ chat: async (text) => { if (!report) throw new Error('报告还没生成'); await doChatPatch(text); return '已按要求修改（未保存），满意就在下面点「保存修改」。'; } });
-  });
 
   return (
     <div style={{ padding: 8 }}>

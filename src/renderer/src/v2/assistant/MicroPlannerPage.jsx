@@ -134,7 +134,7 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       if (seq !== request.current) return;
       const r = await api.microPlannerChatV2({ ...ctx, mode: 'agent', dialogueVersion:2, approvalId, reviewNarration, requestId: activeRequest.current, durationSec: duration,
         message: outgoing, screenshotText, sourceVersion: state.sourceVersion, sessionVersion: state.sessionVersion,
-        ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan } : {}) });
+        ...(candidate && !staleCandidate ? { draftPlan: state.proposal.plan, manualFields:state.proposal.manualFields } : {}) });
       if (seq !== request.current) return;
       if (!r?.success) throw new Error(r?.error || '回复未完成，请稍后再试');
       const keepLocal = edited.current && r.data.receipt?.outcome !== 'draft_updated' && candidate && r.data.proposal?.id === state.proposal.id;
@@ -174,7 +174,8 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
       let artifactId = state.target?.id;
       if (candidate) {
         // The explicit save/confirm click adopts the displayed draft. Chat never confirms.
-        const r = await api.microPlannerApplyV2({ ...ctx, proposalId: state.proposal.id, plan: state.proposal.plan, accepted: true });
+        const r = await api.microPlannerApplyV2({ ...ctx, proposalId: state.proposal.id, plan: state.proposal.plan, accepted: true,
+          sessionVersion:state.sessionVersion, manualFields:state.proposal.manualFields });
         if (seq !== request.current) return;
         if (!r?.success) throw new Error(r?.error || '保存失败');
         artifactId = r.data.artifactId; persisted = true; edited.current = false;
@@ -211,7 +212,8 @@ export default function MicroPlannerPage({ context, api = window.electronAPI, on
   };
   const editShot = (id, field, value) => {
     editVersion.current++; edited.current = true;
-    setState(old => ({ ...old, proposal: { ...old.proposal, plan: { ...old.proposal.plan,
+    setState(old => ({ ...old, proposal: { ...old.proposal,
+      manualFields:[...new Set([...(old.proposal.manualFields||[]),id+'/'+field])],plan: { ...old.proposal.plan,
       shots: old.proposal.plan.shots.map(s => s.id === id ? { ...s, [field]: value } : s) } } }));
   };
   const currentStale = staleCandidate || (partial && state.draft.sourceVersion !== state.sourceVersion) || (!candidate && !partial && (state?.target?.stale || state?.target?.dirty));

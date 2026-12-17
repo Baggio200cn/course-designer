@@ -545,7 +545,7 @@ function register(ipcMain, getDeps) {
 
       const prepService = require('../../services/lecture-preparation.service');
       const { preparation, notebook: preparedNotebook, artifacts: lectureArtifacts } = await prepService.load(db, notebookId, Number(lessonMeta.lessonNumber));
-      const isQuestion = payload.mode === 'question';
+      const isQuestion = require('../../../shared/teacher-turn-policy').discussionOnly(payload);
       if (!isQuestion && preparation.blocking.length) return { success:false, error:preparation.blocking.join('；') };
       const previousLecture = require('../../services/lecture-context.service').boundLecture(lectureArtifacts, payload, lessonMeta.lessonNumber);
       const savedPreparation = previousLecture?.metadata?.lecturePreparation;
@@ -573,7 +573,7 @@ function register(ipcMain, getDeps) {
         if (typeof reply !== 'string' || !reply.trim() || aiClient.lastMeta?.finishReason === 'length') {
           return { success:false, error:'助手未完整返回答复，请重试。' };
         }
-        return {success:true, data:{ reply:reply.trim() }};
+        return {success:true, data:{ reply:require('../../services/discussion-safety.service').checkedDiscussion(reply.trim(),'lecture') }};
       }
       const systemPrompt = require('../../agent/prompt-assembler').assemble([{meta:{
         id:'lecture-chat-patch',type:'product_default',priority:60,source:'prompts/lecture-chat-patch.md',lifetime:'single_call',scope:'lecture'
@@ -605,7 +605,7 @@ function register(ipcMain, getDeps) {
           }
           const leaked = leakedSections(currentScript, newScript);
           if (!leaked.length) {
-            const guard=require('../../../shared/teaching-preservation');
+            const guard=require('../../services/revision-constraints.service');
             try {
               if(String(newScript||'').trim()===currentScript.trim()) guard.rejectEdit('讲稿没有实际改动');
               guard.protect(currentScript,newScript,instruction);
@@ -635,7 +635,7 @@ function register(ipcMain, getDeps) {
       newScript = String(newScript || '').trim();
       if (newScript.length < 200) return { success: false, error: 'AI 返回的 patch 过短' };
       { const lfx = require('../../../shared/lecture-format'); if (lfx.isTopicLecture(currentScript)) newScript = lfx.toReaderVersion(newScript); }   // 2026-10-04 新标注归文末
-      require('../../../shared/teaching-preservation').protect(currentScript,newScript,instruction);
+      require('../../services/revision-constraints.service').protect(currentScript,newScript,instruction);
       const pageOrder = require('../../services/lecture-topic.service').auditPageOrder(newScript, preparation.outline);
 
       return {
@@ -1096,15 +1096,12 @@ function register(ipcMain, getDeps) {
       },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:(sourceReview || payload.expectedRevision)?{expectedRevision:currentRevision}:{});
       // D9.1（2026-05-18）：per-lesson confirm 后必须触发 stage 解锁重新计算
       //   旧 BUG：只翻 artifact.confirmed，但 workflowState.unlockedStages 不更新 → 下游永远等不到信号
+      let archive = { archived: false };
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       // 2026-08-20 补漏：讲稿是唯一没挂"确认即归档"的按节阶段（design/quiz/homework/video 都有）
       //   ——老师批量生成 9 节后 04-课堂讲稿 目录是空的。与 quiz 同款：失败不阻断确认。
       if (Number.isFinite(notebookId) && notebookId > 0) {
-        try {
-          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-          archiveConfirmedArtifact({ db, notebookId, stage: 'lecture', artifactId: lessonId })
-            .catch((e) => console.warn('[auto-archive] lecture 异步失败：' + e.message));
-        } catch (e) { console.warn('[auto-archive] lecture 触发失败：' + e.message); }
+        archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'lecture', artifactId: lessonId });
       }
       if (Number.isFinite(notebookId) && notebookId > 0 && typeof syncWorkflowStageAvailability === 'function') {
         try {
@@ -1125,7 +1122,7 @@ function register(ipcMain, getDeps) {
       }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'lecture', artifactId: lessonId, channel: 'v2:lessonConfirm' });
-      return { success: true, data: { lessonId, confirmed: true } };
+      return { success: true, data: { lessonId, confirmed: true, ...archive } };
     } catch (e) {
       console.error('[v2:lessonConfirm] 异常：', e);
       return { success: false, error: e.message };

@@ -279,8 +279,16 @@ class DatabaseManager {
       console.error(msg);
     }
 
+    // Same millisecond (or a clock rollback) must not alias another course.
+    // Include legacy references so a newly created course cannot inherit orphaned work.
+    const occupied = new Set(allData.notebooks.map(row => Number(row.id)));
+    for (const key of ['workflowStates', 'artifacts', 'modules', 'frameworks', 'operations', 'backendEvents']) {
+      for (const row of allData[key] || []) occupied.add(Number(row?.notebookId));
+    }
+    let notebookId = Date.now();
+    while (occupied.has(notebookId)) notebookId++;
     const notebook = {
-      id: Date.now(),
+      id: notebookId,
       name: data.name,
       courseCode: data.courseCode || null,
       totalHours: data.totalHours,

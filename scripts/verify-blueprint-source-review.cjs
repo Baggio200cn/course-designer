@@ -3,8 +3,11 @@ process.env.YUKE_PG_URL='pglite://memory';
 const assert=require('node:assert/strict'),Db=require('../src/main/database/db-pg'),contract=require('../src/main/services/teaching-plan-contract.service');
 const {fingerprint}=require('../src/main/services/course-material-write.service'),{chunksOf}=require('../src/main/services/material-understanding.service');
 const {materialRevision}=require('../src/main/services/material-version.service');
+const fs=require('node:fs');
+const tmp=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'yuke-source-review-'));
 async function main(){
  const db=Db.fromTenant('source-review-isolated'),handlers={};
+ await require('../src/main/services/workspace-dir.service').setRoot(db,tmp);
  require('../src/main/ipc/v2/schedule.handlers').register({handle:(k,h)=>{handlers[k]=h}},()=>({db}));
  const mats=[1,2].map(i=>({id:'m'+i,fileName:'资料'+i,tags:['content'],text:'第'+i+'组共同标注公告发布与生效日期。'}));
  const nb=await db.createNotebook({name:'来源核对',courseMaterials:mats});
@@ -41,10 +44,16 @@ async function main(){
  const edited = (await rowEdit({version:reopened.version,changes:{goal:'能指出公告适用范围'}})).data;
  assert.equal(edited.lessonPlan.points[0].source.chunkHash,exact.chunkHash);
  assert.equal((await rowEdit({readOnly:true})).data.lessonPlan.points[0].source.excerpt,exact.excerpt);
- assert((await handlers['v2:confirmSchedule']({}, {notebookId:nb.id,artifactId:art.id,version:edited.version})).success);
+ const response=await handlers['v2:confirmSchedule']({}, {notebookId:nb.id,artifactId:art.id,version:edited.version});
+ assert(response.success);
+ const pg=require('../src/main/database/pg/client');
+ const archive=await pg.query('SELECT storage_path FROM course_archive_files WHERE tenant=$1 AND notebook_id=$2 AND artifact_id=$3',[db.tenant,nb.id,art.id]);
+ assert.equal(archive.rows.length,1,'归档登记必须在确认响应前完成');
+ assert(require('node:fs').statSync(archive.rows[0].storage_path).size>0);
+ assert.equal(response.data.archived,true,'确认和归档状态分别返回');
  assert.equal(contract.readLessonBlueprint(await list(),changed,2).lesson.points[0].source.excerpt,exact.excerpt);
  const stale=(await call('preview')).data;await db.updateNotebook(nb.id,{courseMaterials:[...changed,{id:'new',text:'new'}]});
  assert.equal((await call('apply',{...write,version:stale.version,sourceFingerprint:stale.sourceFingerprint})).success,false);
  console.log('PASS unaffected session, per-point inspect and replacement, refused forged source / stale versions, shared-point lessons remain isolated, reviewed full course');
 }
-main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>Db.closeAll());
+main().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await Db.closeAll();fs.rmSync(tmp,{recursive:true,force:true});});

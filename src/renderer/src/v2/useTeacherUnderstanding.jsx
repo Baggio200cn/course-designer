@@ -16,11 +16,12 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
   useEffect(()=>{setTurns([]);},[scopeKey]);
   async function applyReviewed(p) {
     if(p.handoffKey) {
-      const reply=await api.understandTeacherRequestV2({...scope,instruction:p.summary.slice(0,5000),checkHandoff:p.handoffKey});
+      const reply=await api.understandTeacherRequestV2({...scope,instruction:p.summary.slice(0,5000),checkHandoff:p.handoffKey,
+        agreement:p.agreement,reviewTarget:version,originalInstruction:p.instruction,summary:p.summary});
       if(!reply?.success || !reply.data?.current) throw Error(reply?.error || '请重新核对上游版本。');
       if(p.key!==live.current.key) return;
     }
-    await p.execute(p.summary);
+    if(p.key===live.current.key)await p.execute(p.summary);
   }
   async function review(instruction,context,execute,resetComposer){
     if(lock.current || !instruction?.trim()) return;
@@ -34,7 +35,7 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
     if(!resetComposer) setInput(value=>value===input?'':value);
     try {
       const history=turns.slice(-6).map(t=>t.role+'：'+t.text.slice(-1000)).join('\n');
-      const data=await api.understandTeacherRequestV2({...scope,instruction,context:focusContext(context,instruction,history,20000,scope.stage),
+      const data=await api.understandTeacherRequestV2({...scope,instruction,reviewTarget:version,context:focusContext(context,instruction,history,20000,scope.stage),
         pending:previous?.summary,history});
       if(seq!==serial.current || live.current.key!==key) return;
       if(!data?.success) throw Error(data?.error||'未取得助手的理解，请重试。');
@@ -46,7 +47,7 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
       append(data.data.reply,'助手');
       setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
       if(data.data.kind==='answer' && previous) setPending({...previous,input:emptyInput});
-      if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,summary:data.data.reply,handoffKey:data.data.handoffKey});
+      if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,instruction:instruction.trim(),agreement:data.data.agreement,summary:data.data.reply,handoffKey:data.data.handoffKey});
     } catch(e){
       if(seq===serial.current){
         if(resetComposer) resetComposer(true);

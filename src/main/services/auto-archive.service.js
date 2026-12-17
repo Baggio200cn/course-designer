@@ -133,7 +133,9 @@ const STAGE_EXPORT = {
       if (db) pages = await attachPptPageImages(db, nb.id, pages, Number(lessonNumber) || 0);
       const ectx = require('./ppt-export-context.service');
       const lessonContext = ectx.lessonContextOf(artifact);
+      const confirmedMedia=require('../export/ppt-media-readback').confirmed(artifact);
       await exportCoursePpt({
+        confirmedReceipts:confirmedMedia?[confirmedMedia]:[],confirmedLesson:confirmedMedia?.lesson,
         courseTheme: require('../../shared/reference-theme').resolveReferenceTheme((await db.getWorkflowState(nb.id))?.pptExternalReferences),
         notebook: nb,
         lessonContext,
@@ -241,41 +243,51 @@ async function listCourseLibrary({ db, notebookId }) {
   const items = await db.getArtifactsByNotebook(Number(notebookId));
   const { getArtifactLessonNumber } = require('../v2/artifact-lesson');
 
-  const downloadReceipts = new Map();
+  const downloadReceipts = new Map(), registered = new Map();
   if (db.kind === 'pg') {
     const { rows } = await require('../database/pg/client').query(`
-      SELECT storage_path, last_sent_at FROM course_archive_download_receipts
-      WHERE tenant=$1 AND notebook_id=$2
+      SELECT f.storage_path, f.artifact_id, r.last_sent_at FROM course_archive_files f
+      LEFT JOIN course_archive_download_receipts r USING (tenant, notebook_id, storage_path)
+      WHERE f.tenant=$1 AND f.notebook_id=$2
     `, [db.tenant, Number(notebookId)]);
-    for (const row of rows) downloadReceipts.set(row.storage_path, row.last_sent_at);
+    for (const row of rows) {
+      registered.set(row.storage_path, Number(row.artifact_id));
+      if(row.last_sent_at)downloadReceipts.set(row.storage_path, row.last_sent_at);
+    }
   }
 
   const stages = [];
   for (const stage of Object.keys(ws.STAGE_DIR)) {
     const files = await ws.listStageFiles({ db, courseName: nb.name, stage });
     const spec = STAGE_EXPORT[stage];
-    const expected = new Map();   // 预期归档文件名 → artifact
+    // A filename is a slot, not a revision. Old courses can have more than
+    // one confirmed artifact with the same name. Resolve the registered owner.
+    const expected = new Map();
     if (spec) {
       items
         .filter((a) => a.type === spec.type && a.confirmed && a.status !== 'deleted' && a.content)
         .forEach((a) => {
           const lessonNumber = spec.courseLevel ? 0 : (getArtifactLessonNumber(a) || 0);
-          expected.set(expectedArchiveName({ nb, artifact: a, spec, lessonNumber }), a);
+          const name=expectedArchiveName({nb,artifact:a,spec,lessonNumber});
+          if(!expected.has(name))expected.set(name,[]);
+          expected.get(name).push(a);
         });
     }
-    const fileRows = files.map((f) => ({
-      ...f,
-      archived: expected.has(f.name),
-      lastSentAt: downloadReceipts.get(f.path) || null,
-      artifactId: expected.get(f.name)?.id || null,
-      // material 阶段整个目录都是老师的素材，谈不上"外部"；其余阶段目录里
-      // 不是归档产物的文件才标"外部文件"
-      external: stage !== 'material' && !expected.has(f.name),
-    }));
-    const onDisk = new Set(files.map((f) => f.name));
-    const missing = [...expected.entries()]
-      .filter(([name]) => !onDisk.has(name))
-      .map(([name, a]) => ({ fileName: name, artifactId: a.id }));
+    const fileRows=files.map(f=>{
+      const matches=expected.get(f.name)||[];
+      const id=registered.get(f.path);
+      const owner=id!=null?matches.find(a=>Number(a.id)===id):matches.length===1?matches[0]:null;
+      // Ambiguous legacy registrations stay visible. Never silently attach an
+      // unverified old file to the current draft or reimport it as a new source.
+      const stale=!owner&&(id!=null||matches.length>1);
+      return {...f,archived:!!owner,versionPending:stale,
+        lastSentAt:downloadReceipts.get(f.path)||null,artifactId:owner?.id||null,
+        external:stage!=='material'&&!owner&&!stale};
+    });
+    const onDisk=new Set(fileRows.filter(f=>f.archived).map(f=>f.name));
+    const uncertain=new Set(fileRows.filter(f=>f.versionPending).map(f=>f.name));
+    const missing=[...expected.entries()].filter(([name])=>!onDisk.has(name))
+      .map(([name,rows])=>({fileName:name,artifactId:rows[0].id,versionPending:uncertain.has(name)}));
     stages.push({
       stage,
       label: STAGE_LABELS[stage] || stage,

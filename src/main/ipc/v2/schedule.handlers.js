@@ -140,7 +140,7 @@ function register(ipcMain, getDeps) {
             content: String(priorSuggestion.content || '').slice(0, 1200),
             method: String(priorSuggestion.method || '').slice(0, 1200)
           } : null, instruction: instruction.trim() };
-        const guard=require('../../../shared/teaching-preservation');
+        const guard=require('../../services/revision-constraints.service');
         const proposal=await guard.repair(async feedback=>{
           const raw = await createAiClientByConfig(config).chatJson({
             systemPrompt: '为教师拟一节课的进度表修改。只调整所选课次的教学内容和授课方式。有 priorSuggestion 时按新意见修订这份未采用的建议，不把它当事实或已确认安排。保留时长、课次、已确认依据及知识边界。返回 JSON，只含 content、method、reason。若教师想改课时、课次或必学范围，保留原值并在 reason 解释需先核对方案。不得补造资料和结果。'+feedback,
@@ -695,11 +695,7 @@ function register(ipcMain, getDeps) {
       // ══════════════════════════════════════════════════════════════════
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
       //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-      try {
-        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        archiveConfirmedArtifact({ db, notebookId, stage: 'schedule', artifactId: artifactId })
-          .catch((e) => console.warn('[auto-archive] schedule 异步失败：' + e.message));
-      } catch (e) { console.warn('[auto-archive] schedule 触发失败：' + e.message); }
+      const archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'schedule', artifactId: artifactId });
       let nextWorkflow = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
@@ -715,7 +711,7 @@ function register(ipcMain, getDeps) {
         data: {
           notebookId,
           artifactId,
-          confirmed: true,
+          confirmed: true, ...archive,
           // 回给前端，界面可据此立即跳到教学设计，不必等下一次轮询
           workflowState: nextWorkflow,
           unlockedStages: nextWorkflow?.unlockedStages || null,

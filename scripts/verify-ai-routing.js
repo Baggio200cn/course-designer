@@ -45,7 +45,7 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail
   delete require.cache[require.resolve(path.join(ROOT, 'src/main/api/provider-config.js'))];
   const pc = require(path.join(ROOT, 'src/main/api/provider-config.js'));
   const ctx = require(path.join(ROOT, 'src/server/context.js'));
-  const fakeDb = { getApiKey: async (k) => (k === 'ark' ? 'sk-test' : (k === 'ark_endpoint_text' ? 'ep-test' : null)) };
+  const fakeDb = { getApiKey: async (k) => ({ai_provider:'ark', ark:'sk-test', ark_endpoint_text:'ep-test'})[k] || null };
 
   const runIn = (channel, fn) => ctx.runAs({ userId: 'T' }, async () => { ctx.setScope({ channel, notebookId: 1, lessonNumber: null }); return fn(); });
   await runIn('v2:extractCourseContext', async () => {

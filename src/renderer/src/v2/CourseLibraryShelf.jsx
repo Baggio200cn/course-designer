@@ -172,7 +172,7 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
                 background: f.archived ? '#ECFDF5' : (f.external ? '#FFF7ED' : '#F1F5F9'),
                 border: '1px solid ' + (f.archived ? '#6EE7B7' : (f.external ? '#FDBA74' : '#CBD5E1')),
                 color: f.archived ? '#047857' : (f.external ? '#9A3412' : '#64748B'),
-              }}>{f.archived ? '✓已归档' : (f.external ? '外部文件' : '素材')}</span>
+              }}>{f.archived ? '✓已归档' : f.versionPending ? '文件版本待核对' : (f.external ? '外部文件' : '素材')}</span>
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                 title={`${f.name} · ${fmtSize(f.size)}`}>{f.name}</span>
               <button className="yk-mini-btn" title={web ? '下载到本机' : '打开'} data-testid="lib-open"
@@ -195,7 +195,7 @@ export default function CourseLibraryShelf({ api, selectedNotebookId, dragging, 
               fontSize: 12, color: '#B45309', background: '#FFFBEB',
             }}>
               <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                title={m.fileName}>⚠ {m.fileName} —— 已确认但文件缺失</span>
+                title={m.fileName}>⚠ {m.fileName} · {m.versionPending?'现有文件与确认版本无法对应，请核对后重新归档':'已确认但文件缺失'}</span>
               <button className="yk-mini-btn" title="从系统内产物重新生成这份文件"
                 onClick={async () => {
                   const r = await act('重新归档', () => api.rearchiveArtifactV2({

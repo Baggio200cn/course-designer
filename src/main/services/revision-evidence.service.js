@@ -19,11 +19,13 @@ function readRevisionEvidence(stage, lessonNumber, notebook, artifacts, audit = 
     }
     const blueprint = readLessonBlueprint(artifacts, materials, lessonNumber);
     if (!blueprint) return { state: 'legacy' };
-    const { artifact, version, lesson } = blueprint;
+    const { artifact, version, lesson, requirements } = blueprint;
     return {
       state: 'ready', artifactId: artifact.id, version, audience: lesson.audience, goal: lesson.gradeGoal,
       minutes: lesson.minutes, boundaries: lesson.boundaries, visualDirection: lesson.visualDirection,
-      ...(audit ? {activities:lesson.activities, goal:lesson.gradeGoal || lesson.goal} : {}),
+      ...(!audit?{requirementSummary:require('./lesson-requirements.service').brief(requirements)}:{}),
+      ...(audit ? {activities:lesson.activities,goal:lesson.gradeGoal || lesson.goal,
+        lessonNumber:Number(lessonNumber),lessonCount:artifact.content?.teachingPlan?.lessons?.length} : {}),
       points: (audit ? lesson.points : lesson.points.slice(0, 20)).map(point => ({
         title: point.title, objective: point.objective,
         ...(audit && point.additionalSources ? {additionalSources:point.additionalSources.map(s=>({locator:s.locator,name:s.name,excerpt:s.scopeOnly?undefined:s.excerpt}))} : {}),

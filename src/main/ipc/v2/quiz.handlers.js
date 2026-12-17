@@ -327,25 +327,30 @@ function register(ipcMain, getDeps) {
   ipcMain.handle('v2:quizConversation', async (event, payload = {}) => {
     try {
       const { db } = getDeps();
+      const review=require('../../services/assessment-candidate.service');
+      return await review.run(db,payload,async()=>{
       const notebookId = Number(payload.notebookId), lessonNumber = Number(payload.lessonNumber);
       if (!notebookId || !lessonNumber || !payload.expectedRevision) throw Error('请重新打开本节测验。');
       const items = await db.listArtifacts({ notebookId });
+      const replay=review.replay('quiz',payload,items);
+      if(replay)return replay;
       const quiz = matchQuiz(items, payload);
       const lecture = pickLatestLectureByLesson(items, lessonNumber);
       const ppt = findPptForLesson(items, lessonNumber);
       const instruction = String(payload.instruction || '').trim();
       if (!instruction || instruction.length > 4000) throw Error('请输入 1 至 4000 字的要求。');
-      const editing = payload.mode === 'edit';
-      if (!editing && payload.mode !== 'question') throw Error('请选择讨论或改题。');
+      const editing = payload.mode === 'edit' && !require('../../../shared/teacher-turn-policy').discussionOnly(payload);
+      if (!['edit','question'].includes(payload.mode)) throw Error('请选择讨论或改题。');
       if (editing && [lecture,ppt].some(item => !isArtifactConfirmed(item) || item.dirty)) throw Error('请先确认本节讲稿和课件，再修改测验。');
       const service = require('../../services/quiz-conversation.service');
       const questions = quiz.content.questions;
       const request = service.makeRequest({ editing, questions, lecture, ppt, instruction, history:payload.history });
-      const ai = await createAiClient(payload);
-      const guard=require('../../../shared/teaching-preservation');
+      const approved=payload.candidate&&review.approve('quiz',payload,lecture,ppt);
+      const ai = approved?null:await createAiClient(payload);
+      const guard=require('../../services/revision-constraints.service');
       const {reply,response,updated}=await guard.repair(async feedback=>{
-        const raw = await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
-        if (ai.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
+        const raw = approved?{reply:'已读回修改后的草稿，待教师确认。',changes:approved}:await ai.chatJson(feedback ? {...request,systemPrompt:request.systemPrompt+feedback} : request);
+        if (ai?.lastMeta?.finishReason === 'length') throw Error('助手回复超出长度，当前测验已保留。');
         const response = typeof raw === 'string' ? JSON.parse(raw) : raw;
         const reply = String(response?.reply || '').trim();
         if (!reply) throw Error('助手没有返回有效答复，请重试。');
@@ -365,6 +370,9 @@ function register(ipcMain, getDeps) {
         const latestLecture = pickLatestLectureByLesson(current, lessonNumber);
         const latestPpt = findPptForLesson(current, lessonNumber);
         if (!latestLecture || !latestPpt || artifactVersion(lecture) !== artifactVersion(latestLecture) || artifactVersion(ppt) !== artifactVersion(latestPpt)) throw Error('讲稿或课件已更新，请重新核对后再改题。');
+        if(!approved)return {success:true,data:{
+          candidate:review.proposal('quiz',payload,response.changes,lecture,ppt),
+          reply:'请核对下方修改前后内容。尚未覆盖当前版本。'}};
         const lineage = require('../../services/product-lineage.service');
         const references = [[lecture,{kind:'quiz-lecture'}],[ppt,{kind:'quiz-context'}]].map(([artifact,part]) =>
           lineage.artifactRef(artifact, lineage.projectedInput(artifact,part),part));
@@ -373,17 +381,19 @@ function register(ipcMain, getDeps) {
           const receipt = lineage.capture({db,notebookId,lessonNumber,stage:'quiz',unit,references,origin:'teacher-conversation'});
           if (receipt) unit.generationLineage = receipt;
         }
+        const expected = lineage.filterForSave({ questions:updated }, {db, notebookId, lessonNumber, stage:'quiz'});
+        const assessmentReview=review.receipt('quiz',payload,expected.questions);
         const saved = await saveQuiz(event, { notebookId, quizId:quiz.id, expectedRevision:payload.expectedRevision,
-          metadata:{ ...quiz.metadata, lessonNumber }, content:{ ...quiz.content, questions:updated } });
+          metadata:{ ...quiz.metadata, lessonNumber, assessmentReview }, content:{ ...quiz.content, questions:updated } });
         if (!saved.success) return saved;
         const persisted = await db.getArtifactById(quiz.id);
-        const expected = lineage.filterForSave({ questions:updated }, {db, notebookId, lessonNumber, stage:'quiz'});
-        if (!persisted || persisted.confirmed || !require('node:util').isDeepStrictEqual(
+        if (!persisted || persisted.confirmed || persisted.metadata?.assessmentReview?.id!==assessmentReview.id || !require('node:util').isDeepStrictEqual(
           persisted.content?.questions, JSON.parse(JSON.stringify(expected.questions))))
           throw Error('未读回本次修改的完整草稿，请核对最新内容。');
         return { success:true, data:{ reply, artifactId:persisted.id, version:artifactVersion(persisted) } };
       }
-      return { success:true, data:{reply} };
+      return { success:true, data:{readOnly:true,reply:require('../../services/discussion-safety.service').checkedDiscussion(reply,'quiz')} };
+      });
     } catch (error) { return { success:false, error:error.message }; }
   });
 
@@ -398,15 +408,12 @@ function register(ipcMain, getDeps) {
       const updated = await db.updateArtifact(quizId, {
         confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
       },payload.stageUnitScope?{expectedRevision:payload.stageUnitScope.version,stageUnitScope:payload.stageUnitScope,invalidateStageUnits:true}:payload.expectedRevision ? {expectedRevision:payload.expectedRevision} : {});
+      let archive = { archived: false };
       const notebookId = Number(updated?.notebookId || payload.notebookId);
       if (Number.isFinite(notebookId) && notebookId > 0) {
         // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
         //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-        try {
-          const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-          archiveConfirmedArtifact({ db, notebookId, stage: 'quiz', artifactId: quizId })
-            .catch((e) => console.warn('[auto-archive] quiz 异步失败：' + e.message));
-        } catch (e) { console.warn('[auto-archive] quiz 触发失败：' + e.message); }
+        archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'quiz', artifactId: quizId });
         if (typeof syncWorkflowStageAvailability === 'function') {
           try { await syncWorkflowStageAvailability(notebookId, { preferredStage: 'quiz' }); } catch (_) {}   // 2026-08-08 单节确认只解锁不跳转
         }
@@ -418,7 +425,7 @@ function register(ipcMain, getDeps) {
       }
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage: 'quiz', artifactId: quizId, channel: 'v2:quizConfirm' });
-      return { success: true, data: { quizId, confirmed: true } };
+      return { success: true, data: { quizId, confirmed: true, ...archive } };
     } catch (e) {
       console.error('[v2:quizConfirm]', e);
       return { success: false, error: e.message };

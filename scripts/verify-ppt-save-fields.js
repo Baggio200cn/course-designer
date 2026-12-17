@@ -249,6 +249,14 @@ function bootServer() {
   try { boot.install({ adminCodes: new Set(['YK-SAVEFIELDS-ADMIN']) }); } finally { unmute(); }
 }
 const T = 'YK-SAVEFIELDS-T';
+// Confirmation now reads actual bytes within the test tenant, never dummy absolute server paths.
+function fixtureImage(name) {
+  const folder=ctx.userPaths(T).root;
+  fs.mkdirSync(folder,{recursive:true});
+  const file=path.join(folder,name+'.png');
+  if(!fs.existsSync(file))fs.writeFileSync(file,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRz8AAAAASUVORK5CYII=','base64'));
+  return file;
+}
 const call = (ch, ...args) => ctx.runAs({ userId: T }, async () => {
   const h = shim.handlers.get(ch);
   if (!h) return { success: false, error: `通道不存在 ${ch}` };
@@ -262,7 +270,7 @@ async function storedPages(nb, ln) {
 }
 const LESSON = () => [
   { id: 'ppt-page-1', pageNumber: 1, pageType: '封面', title: '第1节 平缝基础', subtitle: '服装缝制', summary: '本节学平缝', keyContent: ['认识平缝机', '完成一条直线缝'], imagePrompt: '明亮的服装实训室里整齐摆放着工业平缝机', needImage: true, sourceSection: 'lessonMeta', imageCaption: '服装实训室一角', sourceDesignSection: 'lessonMeta' },
-  { id: 'ppt-page-2', pageNumber: 2, pageType: '知识讲解', title: '平缝机结构', subtitle: '五大部件', summary: '认识结构', keyContent: ['机头', '台板', '电机', '压脚', '送布牙'], imagePrompt: '工作台上一台工业平缝机的侧面特写', needImage: true, sourceSection: 'keyPoints', compositeImagePath: '/srv/comp/p2.png', imagePath: '/srv/img/p2.png' },
+  { id: 'ppt-page-2', pageNumber: 2, pageType: '知识讲解', title: '平缝机结构', subtitle: '五大部件', summary: '认识结构', keyContent: ['机头', '台板', '电机', '压脚', '送布牙'], imagePrompt: '工作台上一台工业平缝机的侧面特写', needImage: true, sourceSection: 'keyPoints', compositeImagePath: '/srv/comp/p2.png', imagePath: fixtureImage('p2') },
   FULL({ summary: '四步操作', imagePrompt: '' }),
 ];
 const same = (a, b) => require('util').isDeepStrictEqual(a, b);   // 库是 jsonb，键序会变：按值比
@@ -303,7 +311,7 @@ async function partRoundTrip() {
 
   // The page assistant writes independently while an older preview tab remains open.
   const layout = {fontScale:1.2,imagePlacement:'right',revision:'approved-image-2'};
-  const extra = {imagePath:'/srv/img/extra-p2.png',provider:'ark'};
+  const extra = {imagePath:fixtureImage('extra-p2'),provider:'ark'};
   await dbq(async db => {
     const art=s.art;
     const updated=s.pages.map((p,i) => i===1 ? {...p,teacherLayout:layout,extraIllustration:extra,editDraft:{id:'candidate-next'}} : p);
@@ -444,20 +452,20 @@ async function partCompositeStale() {
   let r = await save(P());
   // 服务器配图运行单写回两页的底图 + 合成图
   for (const i of [1, 2]) {
-    await dbq((db) => wb.patchPptPage(db, { notebookId: nb, lessonNumber: 1, pageId: 'ppt-page-' + i, patch: { imagePath: '/srv/img/p' + i + '.png', imageUrl: '/files/p' + i + '.png', compositeImagePath: '/srv/comp/p' + i + '.png', imagePrompt: P()[i - 1].imagePrompt } }));
+    await dbq((db) => wb.patchPptPage(db, { notebookId: nb, lessonNumber: 1, pageId: 'ppt-page-' + i, patch: { imagePath: fixtureImage('p'+i), imageUrl: '/files/p' + i + '.png', compositeImagePath: '/srv/comp/p' + i + '.png', imagePrompt: P()[i - 1].imagePrompt } }));
   }
   // 页面内存：已拿到服务器的图（刷新过），老师接着改字
-  const mem = P().map((p, i) => ({ ...p, imagePath: '/srv/img/p' + (i + 1) + '.png', imageUrl: '/files/p' + (i + 1) + '.png', compositeImagePath: '/srv/comp/p' + (i + 1) + '.png' }));
+  const mem = P().map((p, i) => ({ ...p, imagePath: fixtureImage('p'+(i+1)), imageUrl: '/files/p' + (i + 1) + '.png', compositeImagePath: '/srv/comp/p' + (i + 1) + '.png' }));
   // a. 浏览器旧页（没有任何配图字段、文字没变）保存 → 合成图照样补回（PR #15 的保护不被破坏）
   r = await save(P());
   let s = await storedPages(nb, 1);
-  ok(r.success && s.pages[1].compositeImagePath === '/srv/comp/p2.png' && s.pages[1].imagePath === '/srv/img/p2.png' && !s.pages[1]._compositeStale, `服务器写回合成图后，浏览器旧页（文字没变）保存 → 底图与合成图都补回、无作废标记${r.success ? '' : '：' + r.error}`);
+  ok(r.success && s.pages[1].compositeImagePath === '/srv/comp/p2.png' && s.pages[1].imagePath === fixtureImage('p2') && !s.pages[1]._compositeStale, `服务器写回合成图后，浏览器旧页（文字没变）保存 → 底图与合成图都补回、无作废标记${r.success ? '' : '：' + r.error}`);
   // b. 改标题（来页还拿着旧合成图）→ 清合成图、留底图、打标记
   const edited = mem.map((p, i) => (i === 1 ? { ...p, title: '平缝机的五大部件' } : p));
   r = await save(edited);
   s = await storedPages(nb, 1);
   const st = s.pages[1]._compositeStale || {};
-  ok(r.success && !s.pages[1].compositeImagePath && s.pages[1].imagePath === '/srv/img/p2.png' && s.pages[1].imageUrl === '/files/p2.png', '改标题后保存 → 库里合成图路径清空、底图 imagePath / imageUrl 保留');
+  ok(r.success && !s.pages[1].compositeImagePath && s.pages[1].imagePath === fixtureImage('p2') && s.pages[1].imageUrl === '/files/p2.png', '改标题后保存 → 库里合成图路径清空、底图 imagePath / imageUrl 保留');
   ok(st.path === '/srv/comp/p2.png' && (st.fields || []).join() === 'title' && Boolean(st.at), '页上记 _compositeStale { path: 作废的那张, fields: [title], at }');
   ok(s.pages[0].compositeImagePath === '/srv/comp/p1.png' && !s.pages[0]._compositeStale, '同节没改字的页合成图不动');
   // c. 页面内存没刷新、还拿着那张旧合成图再保存 → 照样清，不被「补回」
@@ -466,18 +474,18 @@ async function partCompositeStale() {
   ok(r.success && !s.pages[1].compositeImagePath && (s.pages[1]._compositeStale || {}).path === '/srv/comp/p2.png', '内存旧页（新标题 + 已作废的合成图）再保存 → 仍清空，标记延续');
   r = await save(P().map((p, i) => (i === 1 ? { ...p, title: '平缝机的五大部件' } : p)));
   s = await storedPages(nb, 1);
-  ok(r.success && !s.pages[1].compositeImagePath && s.pages[1].imagePath === '/srv/img/p2.png', '不带配图字段的新标题页保存 → 底图从库里补回、作废的合成图不补回（preserveServerImages 认作废）');
+  ok(r.success && !s.pages[1].compositeImagePath && s.pages[1].imagePath === fixtureImage('p2'), '不带配图字段的新标题页保存 → 底图从库里补回、作废的合成图不补回（preserveServerImages 认作废）');
   // d. 读回 + 确认 + 导出
   const g = await call('v2:getPptStageData', nb);
   const back = g.data.pptData.pptPages;
-  ok(back[1]._compositeStale && !back[1].compositeImagePath && back[1].imagePath === '/srv/img/p2.png', '页面读回带作废标记（前端据此显示「文字已改，合成图将按新文字重画」）、无合成图、有底图');
+  ok(back[1]._compositeStale && !back[1].compositeImagePath && back[1].imagePath === fixtureImage('p2'), '页面读回带作废标记（前端据此显示「文字已改，合成图将按新文字重画」）、无合成图、有底图');
   r = await call('v2:confirmPptStage', { notebookId: nb, pptPages: edited.map((p) => ({ ...p, _lessonNumber: 1 })), lessonContext: LC, templateKey: 'pro_minimalist' });
   s = await storedPages(nb, 1);
   ok(r.success && !s.pages[1].compositeImagePath && s.art.confirmed === true, `确认路径同一规则：内存旧合成图不落库${r.success ? '' : '：' + r.error}`);
   exported.length = 0;
   await call('ppt:exportCourse', { notebookId: nb, templateKey: 'pro_minimalist', pptPages: edited.map((p) => ({ ...p, _lessonNumber: 1 })), exportLessonNumber: 1 });
   const ex = exported[0] || [];
-  ok(ex.length === 2 && !ex[1].compositeImagePath && ex[1].imagePath === '/srv/img/p2.png' && ex[0].compositeImagePath === '/srv/comp/p1.png', '导出：作废页不带合成图（走现有「底图 + 文字」排版）、底图在；没改字的页照用合成图');
+  ok(ex.length === 2 && !ex[1].compositeImagePath && ex[1].imagePath === fixtureImage('p2') && ex[0].compositeImagePath === '/srv/comp/p1.png', '导出：作废页不带合成图（走现有「底图 + 文字」排版）、底图在；没改字的页照用合成图');
   // e. 只改无关字段 → 合成图保留
   r = await save(mem.map((p, i) => (i === 0 ? { ...p, speakerNotes: '老师补了一段讲者备注' } : (i === 1 ? { ...p, title: '平缝机的五大部件', compositeImagePath: '' } : p))));
   s = await storedPages(nb, 1);
@@ -490,7 +498,7 @@ async function partCompositeStale() {
   r = await save(mem.map((p, i) => (i === 1 ? { ...p, title: '平缝机的五大部件', keyContent: ['机头', '台板', '电机', '压脚'], compositeImagePath: '/srv/comp/p2-v2.png' } : p)));
   s = await storedPages(nb, 1);
   ok(r.success && !s.pages[1].compositeImagePath && ((s.pages[1]._compositeStale || {}).fields || []).join() === 'keyContent', '改要点 → 同样作废（fields 点名 keyContent）');
-  await dbq((db) => wb.patchPptPage(db, { notebookId: nb, lessonNumber: 1, pageId: 'ppt-page-2', patch: { imagePath: '/srv/img/p2.png', compositeImagePath: '/srv/comp/p2-v3.png' } }));
+  await dbq((db) => wb.patchPptPage(db, { notebookId: nb, lessonNumber: 1, pageId: 'ppt-page-2', patch: { imagePath: fixtureImage('p2'), compositeImagePath: '/srv/comp/p2-v3.png' } }));
   s = await storedPages(nb, 1);
   ok(s.pages[1].compositeImagePath === '/srv/comp/p2-v3.png' && !s.pages[1]._compositeStale, '服务器配图运行单写回新合成图 → 作废标记解除');
   // h. 变异自证：把「烤进合成图的字段」清空（= 改动前的行为）→ 改标题保存必须复现老师说的风险

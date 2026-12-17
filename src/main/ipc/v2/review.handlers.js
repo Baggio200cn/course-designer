@@ -134,14 +134,28 @@ function register(ipcMain, getDeps) {
         return { success: false, error: '没有通过质检的产物可确认（⚠/❌ 的请逐份查看后单独处理）' };
       }
 
-      for (const i of okItems) {
-        await db.updateArtifact(Number(i.artifactId), {
-          confirmed: true, status: 'confirmed', confirmedAt: new Date().toISOString(),
-        });
-      }
-      if (typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, stage, stage + '-batch-confirmed'); } catch (_) { /* ignore */ }
-      }
+      const execution=require('../../services/teacher-execution.service');
+      const graph=require('../../services/lesson-evidence-graph.service');
+      const revision=require('../../services/artifact-revision.service');
+      const targets=okItems.map(i=>artifacts.find(a=>Number(a.id)===Number(i.artifactId)));
+      if(targets.some(a=>!a||a.status==='deleted'||Number(a.notebookId)!==notebookId||a.stage!==stage))
+        throw Error('待确认成果与当前课程不符，请重新核对。');
+      await execution.serialize(db,notebookId,async()=>{
+        const changed=targets.filter(a=>!a.confirmed);
+        for(const a of changed){
+          const now=await db.getArtifactById(a.id);
+          if(!now||revision.version(now)!==revision.version(a))throw Error('成果已更新，请核对最新版本。');
+        }
+        if(changed.length && typeof db.markDownstreamDirty === 'function'){
+          const scopes=changed.map(graph.scopeFor);
+          await db.markDownstreamDirty(notebookId,stage,stage+'-batch-confirmed',scopes.some(s=>!s)?null:[...new Set(scopes.flat())]);
+        }
+        for(const a of changed){
+          await db.updateArtifact(a.id,{confirmed:true,status:'confirmed',confirmedAt:new Date().toISOString()},{expectedRevision:revision.version(a)});
+          const saved=await db.getArtifactById(a.id);
+          if(!saved?.confirmed || execution.hash(saved.content)!==execution.hash(a.content))throw Error('确认状态待核，请刷新课程。');
+        }
+      });
 
       // 下一阶段按 contracts 的阶段序推（不各处硬编码 design→ppt）
       let nextStage = null;
@@ -157,17 +171,13 @@ function register(ipcMain, getDeps) {
       }
 
       // 确认即归档（每节一份，失败不阻断）
-      try {
-        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        okItems.forEach((i) => archiveConfirmedArtifact({ db, notebookId, stage, artifactId: Number(i.artifactId) })
-          .catch((e) => console.warn('[auto-archive] 批量归档失败：' + e.message)));
-      } catch (e) { console.warn('[auto-archive] 批量归档触发失败：' + e.message); }
+      const archive = await require('../../services/confirmation-archive.service').afterBatch(db,notebookId,stage,okItems);
 
       // 2026-09-30：确认全部落库（含脏标 / 解锁重算）后恰好发一次失效事件——别的标签页 / 会话里的「需重看」不用手动刷新（唯一入口见 v2/confirm-invalidate.js）
       require('../../v2/confirm-invalidate').emitConfirmInvalidate(getDeps(), { notebookId, stage, channel: 'v2:confirmStageBatch', count: okItems.length });
       return {
         success: true,
-        data: { confirmed: okItems.length, skipped, nextStage, workflowState },
+        data: { ...archive, confirmed: okItems.length, skipped, nextStage, workflowState },
       };
     } catch (error) {
       console.error('[v2:confirmStageBatch]', error);

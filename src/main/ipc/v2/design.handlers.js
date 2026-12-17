@@ -546,18 +546,14 @@ function register(ipcMain, getDeps) {
 
       // v4.3.3 Codex #5：上游 design 改 → 下游 ppt 起整链标 dirty
       if (!payload.stageUnitScope && typeof db.markDownstreamDirty === 'function') {
-        try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed'); } catch (_) {}
+        try { await db.markDownstreamDirty(notebookId, 'design', 'design-confirmed', require('../../services/lesson-evidence-graph.service').scopeFor(existing)); } catch (_) {}
       }
 
       // 2026-08-06：与 v2:confirmSchedule 同一个漏洞——确认后从不重算持久化的
       //   workflowState.unlockedStages，导致"教学设计已完成、教学课件仍锁着"。详见 schedule.handlers 注释。
       // 2026-08-08 确认即归档：成品自动写进备课空间对应阶段文件夹（失败不阻断确认，
       //   老师可稍后手动导出；磁盘文件是单向副本，删了不影响系统内产物）。
-      try {
-        const { archiveConfirmedArtifact } = require('../../services/auto-archive.service');
-        archiveConfirmedArtifact({ db, notebookId, stage: 'design', artifactId: artifactId })
-          .catch((e) => console.warn('[auto-archive] design 异步失败：' + e.message));
-      } catch (e) { console.warn('[auto-archive] design 触发失败：' + e.message); }
+      const archive = await require('../../services/confirmation-archive.service').afterConfirmation({ db, notebookId, stage: 'design', artifactId: artifactId });
       let nextWorkflow = null;
       if (typeof syncWorkflowStageAvailability === 'function') {
         try {
@@ -571,7 +567,7 @@ function register(ipcMain, getDeps) {
       return {
         success: true,
         data: {
-          notebookId, artifactId, confirmed: true, superseded,
+          notebookId, artifactId, confirmed: true, ...archive, superseded,
           workflowState: nextWorkflow,
           unlockedStages: nextWorkflow?.unlockedStages || null,
         },

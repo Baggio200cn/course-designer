@@ -1,0 +1,60 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yuke-report-session-'));
+delete process.env.YUKE_PG_URL;
+require('../src/main/host/electron').__setHost({app:{getPath:()=>tmp,isPackaged:false}});
+const DB=require('../src/main/database/db-simple');
+const db=new DB(),routes=new Map();
+const provider=require('../src/main/api/provider-config');
+let calls=0;
+provider.resolveProviderConfig=async()=>{calls++;throw Error('不应调用模型');};
+const deps=()=>({db});
+require('../src/main/ipc/v2/report.handlers').register({handle:(k,f)=>routes.set(k,f)},deps);
+require('../src/main/ipc/v2/micro-video.handlers').register({handle:(k,f)=>routes.set(k,f)},deps);
+const call=(channel,p)=>routes.get('v2:'+channel)(null,p);
+async function mustFail(channel,p,match){
+  const log=console.error;
+  try{
+    console.error=()=>{};
+    const response=await call(channel,p);
+    assert.equal(response.success,false);
+    assert.match(response.error,match);
+  }finally{console.error=log;}
+}
+(async()=>{
+ const primary=await db.createNotebook({name:'同一课程两个窗口'}),other=await db.createNotebook({name:'另一课程'});
+ const notebookId=primary.id,report={courseName:'观察方法',implementationOutcomes:{workCompletion:'待教师记录'}};
+ const create=async content=>db.createArtifact({notebookId,type:'implementation_report',stage:'report',content,status:'draft',confirmed:false});
+ const first=await create(report);
+ const read=async()=>{const x=await call('getReportData',notebookId);assert(x.success,x.error);return x.data;};
+ const versioned=a=>({notebookId,artifactId:a.artifactId,expectedRevision:a.version});
+ const page=versioned(await read());assert.equal(page.artifactId,first.id);assert(page.expectedRevision);
+ for(const route of ['reportChatPatch','microVideoChatPatch'])await mustFail(route,{notebookId,instruction:'只进行审核，不修改正文'},/只审核/);
+ assert.equal(calls,0);
+ await mustFail('saveReport',{...page,report,notebookId:other.id},/版本|变化/);
+ const saved=await call('saveReport',{...page,report:{...report,overallArrangement:'先看样片再动手'}});
+ assert(saved.success&&saved.data.verified&&!saved.data.confirmed,saved.error);
+ const edits={'implementationOutcomes.workCompletion':{value:'观察记录已补齐'}};
+ await mustFail('reportApplyEdits',{...page,edits},/变化/);
+ await mustFail('confirmReport',page,/变化/);
+ const head=versioned(await read());
+ const current=await call('confirmReport',head);
+ assert(current.success&&current.data.verified&&current.data.confirmed,current.error);
+ const latest=versioned(await read());
+ const modified=await call('reportApplyEdits',{...latest,edits});
+ assert(modified.success&&modified.data.verified&&!modified.data.confirmed,modified.error);
+ const refreshed=await read();
+ assert.equal(refreshed.report.implementationOutcomes.workCompletion,'观察记录已补齐');
+ const stalled=versioned(refreshed);
+ await create({...report,courseName:'第二版'});
+ await mustFail('reportApplyEdits',{...stalled,edits},/变化/);
+ await mustFail('saveReport',{...stalled,report},/变化/);
+ await mustFail('reportExportMarkdown',stalled,/变化/);
+ assert.equal((await read()).report.courseName,'第二版');
+ const before=versioned(await read()),original=db.updateArtifact;
+ db.updateArtifact=async id=>db.getArtifactById(id);
+ await mustFail('saveReport',{...before,report},/未读回/);
+ db.updateArtifact=original;
+ console.log('PASS read-only report/video, replay across tabs, foreign id, confirm own revision, revoke after edit, late version, stale export, write without matching readback');
+})().catch(e=>{console.error(e);process.exitCode=1;});

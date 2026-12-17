@@ -26,7 +26,8 @@ assert(mismatch.blocking.some(message=>/100 分钟.*120 分钟/.test(message)));
 assert.notEqual(matchedTiming.sourceFingerprint,mismatch.sourceFingerprint);
 const handlers={}, ipc={handle:(name,fn)=>handlers[name]=fn};let writes=0, saved;
 let activeArtifacts=arts;
-const db={getNotebookById:async()=>nb,listArtifacts:async()=>activeArtifacts,updateNotebook:async(id,v)=>{writes++;saved=v},createArtifact:async a=>{saved=a;return{id:99}}};
+const archiveTestDir=require('node:fs').mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'yuke-lecture-archive-'));
+const db={getApiKey:async k=>k==='workspace_root'?archiveTestDir:'',getArtifactsByNotebook:async()=>activeArtifacts,getNotebookById:async()=>nb,listArtifacts:async()=>activeArtifacts,updateNotebook:async(id,v)=>{writes++;saved=v},createArtifact:async a=>{saved=a;return{id:99}}};
 require('../src/main/ipc/v2/lecture-preparation.handlers').register(ipc,()=>({db}));
 const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.extractPublicFromUrl;wx.extractPublicFromUrl=async()=>({success:true,data:{title:'官方资料',text:'模型选型正文'}});
 (async()=>{
@@ -219,7 +220,7 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:{...reviewSource,sourceFingerprint:'stale'}})).code,'LECTURE_SOURCE_CHANGED');
  db.updateArtifact=async(id,update,options)=>{assert.equal(options.expectedRevision,reviewSource.lectureRevision);Object.assign(generated,update);return generated};
  const rebound=await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:reviewSource});
- assert.equal(rebound.success,true,rebound.error);
+ assert.equal(rebound.success,true,rebound.error);assert.equal(rebound.data.archived,true);
  assert.deepEqual(generated.metadata.lecturePreparation,originalPreparation);
  assert.equal(generated.metadata.lectureSourceReview.sourceFingerprint,currentPreparation.sourceFingerprint);
  assert.equal(calls.length,beforeStaleCalls);
@@ -227,7 +228,7 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  reviewSource.lectureRevision=context.bindingFor(generated).artifactRevision;
  assert.equal((await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:reviewSource})).code,'LECTURE_SOURCE_CHANGED','natural chapters need explicit content-coverage acknowledgement');
  const naturalReview=await handlers['v2:lessonConfirm']({}, {...reviewParams,reviewedSource:{...reviewSource,contentCoverageReviewed:true}});
- assert.equal(naturalReview.success,true,naturalReview.error);
+ assert.equal(naturalReview.success,true,naturalReview.error);assert.equal(naturalReview.data.archived,true);
  assert.equal(generated.metadata.lectureSourceReview.coverageReview.structuralStatus,'needs_content_review');
  assert.equal(generated.metadata.lectureSourceReview.coverageReview.kind,'teacher-review');
  generated.content.finalScript=reviewText;
@@ -292,7 +293,6 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  const checkpointed=await generate({__job:{checkpoint:{savedLessonId:99}}}, generatePayload);
  assert.equal(checkpointed.data?.resumed,true);
  assert.equal(calls.length,callsBeforeResume);
- db.getArtifactsByNotebook=async()=>activeArtifacts;
  const autoFixService=require('../src/main/services/lecture-autofix.service');
  const originalInstruction=autoFixService.buildCombinedInstruction, originalValidate=autoFixService.validatePatchedScript;
  autoFixService.buildCombinedInstruction=()=>({instruction:'修改表达',fixableCount:1,skipped:[]});
@@ -318,4 +318,4 @@ const wx=require('../src/main/services/web-extractor.service'),oldExtract=wx.ext
  const zip=await require('jszip').loadAsync(fs.readFileSync(out));const xml=await zip.file('word/document.xml').async('string');assert(xml.includes('讲稿正文'));assert(xml.includes('pageBreakBefore'));assert(Object.keys(zip.files).some(n=>n.startsWith('word/media/')&&n.endsWith('.png')));const match=xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/);assert(match);assert.equal(Number(match[1])/Number(match[2]),2);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
  console.log('Lecture preparation: source tags, lesson isolation, ordered framework, actual gaps, stale fingerprint, preview/consent, real generation path, human gate, DOCX cover aspect PASS.');
-})().catch(e=>{console.error(e);process.exitCode=1});
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>require('node:fs').rmSync(archiveTestDir,{recursive:true,force:true}));

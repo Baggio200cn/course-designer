@@ -1,18 +1,11 @@
 'use strict';
 // Offline only. No production database, model, deployment or rule writer is imported here.
-const catalog = Object.freeze({
-  audit_format:['Y01','Y03','Y04','Y13'],
-  write_unverified:['Y05','Y08','Y31','Y32'],
-  archive_failure:['Y09','Y18','Y26'],
-  media_missing:['Y14','Y32'],
-  scope_conflict:['Y05','Y06','Y09'],
-  teacher_correction:['Y28','Y29']
-});
+const {catalog}=require('../../src/main/services/quality-signal.service');
 const scopes=['lesson','teacher','school','system'];
 const stages=['prep','blueprint','schedule','design','ppt','lecture','quiz','homework','video','report'];
 function event(input) {
   const {kind,scope,stage}=input;
-  if(!Object.hasOwn(catalog,kind) || !scopes.includes(scope) || !stages.includes(stage))throw Error('无法归类，留待人工核对');
+  if(typeof kind!=='string'||!Object.hasOwn(catalog,kind) || !scopes.includes(scope) || !stages.includes(stage))throw Error('无法归类，留待人工核对');
   if(kind==='teacher_correction' && scope==='system')throw Error('教师反馈须独立复现后才能归为系统缺陷');
   return {kind,scope,stage,ledger:[...catalog[kind]]};
 }
@@ -39,7 +32,7 @@ function assess(input,run) {
   else if(run.invalid===true)status='评审无效';
   else if(before!=='fail')status='未复现或缺基线';
   else if([after,holdout,control].includes('fail'))status='回归失败';
-  else if([after,holdout,control].every(outcome=>outcome==='pass'))status='候选通过，待授权';
+  else if([after,holdout,control].every(outcome=>outcome==='pass'))status='申报通过，待实际回放';
   return {...safe,status};
 }
 module.exports={event,fromJournal,summarize,assess};

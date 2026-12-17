@@ -95,9 +95,16 @@ async function main() {
     await page.getByLabel('给助手的消息').fill('请为测试班客户经理准备一节核对原文并填写验收记录的课，仅用已上传的合成教学材料，45分钟。');
     await page.getByRole('button',{name:'发送',exact:true}).click();
     await page.getByRole('button',{name:'理解正确，更新草稿'}).click();
-    const handoff=page.waitForResponse(response=>decodeURIComponent(response.url()).includes('v2:confirmTeacherConversation'));
-    await page.getByRole('button',{name:/同意用途并确认备课稿|确认备课稿/}).click();
-    const approved=(await (await handoff).json()).__result;
+    const approve = page.getByRole('button',{name:/^(?:同意用途并)?确认备课稿$/});
+    await approve.waitFor({state:'visible', timeout:45000}).catch(async err=>{
+      console.error('未到达确认环节', errors, (await page.locator('body').innerText()).slice(-1700));
+      throw err;
+    });
+    const [handoff] = await Promise.all([
+      page.waitForResponse(response=>decodeURIComponent(response.url()).includes('v2:confirmTeacherConversation')),
+      approve.click(),
+    ]);
+    const approved=(await handoff.json()).__result;
     assert(approved?.success,approved?.error);
     assert(approved.data.prepReady);
     await page.getByRole('button',{name:'交给课程蓝图'}).waitFor();

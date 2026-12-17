@@ -1314,6 +1314,7 @@ export default function V2App() {
       setReportState({
         report: d.report || null,
         artifactId: d.artifactId || null,
+        version:d.version,
         confirmed: !!d.confirmed,
       });
     }
@@ -2968,7 +2969,7 @@ export default function V2App() {
     if (res.data?.workflowState) setWorkflowState(res.data.workflowState);
     if (wasConfirmed || stayOnBlueprint) {
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('课程蓝图已确认，可以开始制作第一节。');
+      setAssistantStatus(res.data?.warning || '课程蓝图已确认，可以开始制作第一节。');
       return;
     }
     const unlocked = arr(res.data?.unlockedStages);
@@ -2979,7 +2980,7 @@ export default function V2App() {
       const sw = await api.setWorkflowStage({ notebookId: selectedNotebookId, stage: 'design' });
       if (sw?.success) applyStageNavigation(selectedNotebookId, sw.data);
       await loadNotebookContext(selectedNotebookId);
-      setAssistantStatus('✅ 进度表已确认，已进入「教学设计」阶段。');
+      setAssistantStatus(res.data?.warning || (sw?.success ? '进度表已确认，已进入教学设计。' : '进度表已确认，请重新进入教学设计。'));
     } else {
       await loadNotebookContext(selectedNotebookId);
       setAssistantStatus('进度表已确认，但教学设计仍未解锁——请把上方提示的问题处理完再试。');
@@ -3322,7 +3323,7 @@ export default function V2App() {
     const res = await api.confirmDesignV2({ notebookId: selectedNotebookId, artifactId: designState.artifactId });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
     setDesignState((prev) => ({ ...prev, confirmed: true }));
-    setAssistantStatus('教学设计已确认，讲稿阶段已解锁。');
+    setAssistantStatus(res.data?.warning || '教学设计已确认。');
     await loadNotebookContext(selectedNotebookId);
   };
   const handleExportDesignWord = async () => {
@@ -3678,7 +3679,8 @@ export default function V2App() {
         courseName: selectedNotebook?.name || '',
       });
       if (!res?.success) { window.alert(`生成失败：${res?.error || '未知'}`); return; }
-      setReportState({ report: res.data.report, artifactId: res.data.artifactId, confirmed: false });
+      if (selectedNotebookIdRef.current!==selectedNotebookId) return;
+      setReportState({ report: res.data.report, artifactId: res.data.artifactId, version:res.data.version, confirmed: false });
       setAssistantStatus('实施报告已生成，请补填实施成效与反思改进。');
       await loadNotebookContext(selectedNotebookId);
     } finally { setBusyKey(''); }
@@ -3686,22 +3688,26 @@ export default function V2App() {
   // v4.3.3 codex 复审（2026-05-31）：返回 boolean，保存失败时调用方可保 dirty + 中止导出。
   const handleSaveReport = async (state) => {
     if (!selectedNotebookId || !state.report) return false;
-    const res = await api.saveReportV2({ notebookId: selectedNotebookId, artifactId: state.artifactId, report: state.report });
+    const res = await api.saveReportV2({ notebookId: selectedNotebookId, artifactId: state.artifactId, expectedRevision:state.version, report: state.report });
     if (!res?.success) { window.alert(`保存失败：${res?.error || '未知'}`); return false; }
-    setReportState((prev) => ({ ...prev, artifactId: res.data.artifactId }));
-    setAssistantStatus('实施报告（含手填内容）已保存。');
-    return true;
+    if (!res.data?.verified || selectedNotebookIdRef.current!==selectedNotebookId)return false;
+    setReportState(prev=>prev.artifactId===state.artifactId&&prev.version===state.version?
+      {...prev,artifactId:res.data.artifactId,version:res.data.version,confirmed:false}:prev);
+    setAssistantStatus('实施报告已保存为草稿，请核对后再确认。');
+    return {artifactId:res.data.artifactId,version:res.data.version};
   };
   const handleConfirmReport = async () => {
     if (!selectedNotebookId || !reportState.artifactId) return;
-    const res = await api.confirmReportV2({ notebookId: selectedNotebookId, artifactId: reportState.artifactId });
+    const res = await api.confirmReportV2({ notebookId: selectedNotebookId, artifactId: reportState.artifactId, expectedRevision:reportState.version });
     if (!res?.success) { window.alert(`确认失败：${res?.error || '未知'}`); return; }
-    setReportState((prev) => ({ ...prev, confirmed: true }));
-    setAssistantStatus('实施报告已确认归档。本课程的 8 阶段工作流完成。');
+    if(!res.data?.verified || selectedNotebookIdRef.current!==selectedNotebookId)return;
+    setReportState(prev=>prev.artifactId===reportState.artifactId&&prev.version===reportState.version?
+      {...prev,confirmed:true,version:res.data.version}:prev);
+    setAssistantStatus('实施报告已确认。');
     await loadNotebookContext(selectedNotebookId);
   };
   // Phase-9 报告 4 格式导出
-  const handleExportReport = async (format) => {
+  const handleExportReport = async (format,reference=reportState) => {
     if (!selectedNotebookId) return;
     const apiMap = {
       word: 'reportExportWordV2',
@@ -3716,7 +3722,7 @@ export default function V2App() {
     }
     setAssistantStatus(`正在导出 ${format.toUpperCase()} 格式...`);
     try {
-      const res = await api[fnName]({ notebookId: selectedNotebookId });
+      const res = await api[fnName]({ notebookId: selectedNotebookId, artifactId:reference.artifactId, expectedRevision:reference.version });
       if (res?.cancelled) { setAssistantStatus('已取消'); return; }
       if (!res?.success) {
         window.alert(`导出失败：${res?.error || '未知'}`);

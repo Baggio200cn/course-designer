@@ -103,6 +103,14 @@ async function verify() {
     const part=path.posix.join('ppt/slides',rel.match(/Target="([^"]+)"/)[1]);
     assert.deepEqual(await confirmedZip.file(part).async('nodebuffer'),newBytes,'P'+n+' exact candidate embedded');
   }
+  assert.equal(adopted.metadata?.confirmedMedia?.rows?.length,2,'confirmation keeps the exact two reviewed page identities');
+  const snapshotBefore=JSON.stringify(adopted.content);
+  fs.writeFileSync(candidateFile,fs.readFileSync(img));
+  const stale=await tab.request.post(base+'/api/ipc/ppt:exportCourse',{data:{args:[{notebookId:nb.id,savedLessonNumber:1}]}});
+  const staleResponse=JSON.stringify(await stale.json());
+  assert.match(staleResponse,/确认版不一致/);
+  assert.equal(JSON.stringify((await db.getArtifactById(first.id)).content),snapshotBefore);
+  fs.writeFileSync(candidateFile,newBytes);
   assert(!actions.includes('v2:savePptStage'),'export must not submit browser pages');
   console.log('PASS real Chromium/HTTP/PG: lesson confirmed, adopted artwork exported, scoped download returns readable PPTX and confirmation survives export.');
 }

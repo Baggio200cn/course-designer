@@ -1105,7 +1105,7 @@ function register(ipcMain, getDeps) {
         `请按上述指令对该页做精修，输出新版本 JSON。`,
       ].filter(Boolean).join('\n');
 
-      const guard=require('../../../shared/teaching-preservation');
+      const guard=require('../../services/revision-constraints.service');
       const merged=await guard.repair(async feedback=>{
         const rawText = await aiClient.chatJson({
           systemPrompt:systemPrompt+feedback,

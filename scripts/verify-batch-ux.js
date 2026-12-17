@@ -102,10 +102,24 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   }
 
   // ⑤ 形式源剥离
-  const pp = read('src/main/script/ppt-pipeline-v2.js');
-  ok(/const isForm = \(r\.purpose \|\| 'content'\) === 'style' \|\| r\.purpose === 'imageStyle';/.test(pp) && /（未解读：仅作版式 \/ 详略参考，不提供任何文字内容）/.test(pp) && /: String\(r\.content \|\| ''\)\.slice\(0, 1500\);/.test(pp), '⑤ 风格 / 配图风格参考未解读时给版式建议或占位，正文只给内容素材参考');
-  const m = pp.match(/const body = confirmedDigest[\s\S]*?\.slice\(0, 1500\);/);
-  ok(m && /isForm\s*\?/.test(m[0]) && m[0].indexOf('isForm') < m[0].indexOf('r.content'), '⑤ 分支顺序：先判形式源，再才允许回退正文');
+  // Verify the emitted prompt. The shape and order of nested conditionals may change.
+  const {generateOutline}=require('../src/main/script/ppt-pipeline-v2');
+  let actualPrompt='';
+  const stop=new Error('prompt captured');
+  try {
+    await generateOutline({lectureScript:'讲稿正文',courseName:'来源回归',modules:[],totalHours:1,
+      externalReferences:[
+        {confirmed:true,purpose:'style',content:'禁止样式正文'},
+        {confirmed:true,purpose:'style',digest:'采用留白版式',content:'禁止解读样式正文'},
+        {confirmed:true,purpose:'imageStyle',content:'禁止配图正文'},
+        {confirmed:true,purpose:'content',content:'只用这个事实。排除非选段。',sourceEvidence:{excerpt:'只用这个事实。'}},
+        {confirmed:false,purpose:'content',content:'未确认的素材正文'}
+      ],
+      aiClient:{chatJson:async({userPrompt})=>{actualPrompt=userPrompt;throw stop;}}
+    });
+  } catch(e) { if(e!==stop)throw e; }
+  ok(actualPrompt.includes('采用留白版式')&&actualPrompt.includes('不提供任何文字内容')&&!/禁止样式正文|禁止解读样式正文|禁止配图正文/.test(actualPrompt),'⑤ 风格参考只提供已确认的版式解读或占位，绝不混入素材原文');
+  ok(actualPrompt.includes('只用这个事实。')&&!/排除非选段|未确认的素材正文/.test(actualPrompt),'⑤ 内容只引用核实过的选段，未确认材料不进入事实依据');
 
   // ⑦ 批量守护 + 重试识别（2026-09-20 录屏实测：电脑休眠 2 小时，补缺 54 张停在第 24 张；首轮 11 张失败 7 张）
   {

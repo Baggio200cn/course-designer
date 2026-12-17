@@ -29,6 +29,7 @@ async function main(){
       assert.equal(p.expectedRevision,'r1');
       if(p.mode==='question')return ok({reply:'可以把第一项作业改为分组记录。'});
       assert.match(p.instruction,/其余保留/);
+      if(!p.accepted)return ok({candidate:{id:'frozen',changes:[{number:1,fields:{description:'两人一组，记录树叶的颜色。'}}]}});
       homework.content.tasks[0].description='两人一组，记录树叶的颜色。';
       seq++;
       return ok({homework,artifactId:homework.id,version:'r'+seq,reply:'已修改第一项作业。'});
@@ -82,6 +83,11 @@ async function main(){
     await apply.waitFor();
     assert.equal(await preview.innerText(),original);
     await apply.click();
+    const adopt=workspace.getByRole('button',{name:'采用本轮修改'});
+    await adopt.waitFor();
+    assert.equal(await preview.innerText(),original);
+    assert.ok((await workspace.getByLabel('本轮修改对照').innerText()).includes('两人一组，记录树叶的颜色。'));
+    await adopt.click();
     await preview.getByText('两人一组，记录树叶的颜色。',{exact:false}).waitFor();
     await page.reload();
     await preview.getByText('两人一组，记录树叶的颜色。',{exact:false}).waitFor();

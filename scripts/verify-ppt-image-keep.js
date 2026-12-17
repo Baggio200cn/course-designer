@@ -205,7 +205,10 @@ function partWiring() {
   const keepBody = rt.split('async function keepServerImagesOnSave')[1]?.split(/^  }/m)[0] || '';
   ok((keepBody.match(/require\('\.\.\/services\/ppt-page-writeback\.service'\)\.preserveServerImages\(db/g) || []).length === 1, '保护只经 ppt-page-writeback.preserveServerImages（唯一实现）');
   const ex = read('src/main/ipc/export.handlers.js');
-  const exp = ex.slice(ex.indexOf("ipcMain.handle('ppt:exportCourse'"), ex.indexOf("ipcMain.handle('ppt:exportCourse'") + 6000);
+  const start=ex.indexOf("ipcMain.handle('ppt:exportCourse'");
+  const end=ex.indexOf('ipcMain.handle(',start+1);
+  const exp=ex.slice(start,end===-1?undefined:end);
+  ok(start>=0 && exp.includes('exportCoursePpt('), '课件导出 handler 含写入入口');
   ok(/preserveServerImages\(db, notebookId, publication\.pptPages/.test(exp) && exp.indexOf('preserveServerImages') < exp.indexOf('exportCoursePpt('), 'ppt:exportCourse 写文件前用库里配图补齐');
   const dup = ['src/main/v2/runtime.js', 'src/main/ipc/export.handlers.js', 'src/main/ipc/v2/image-batch-run.handlers.js'].filter((f) => /function\s+samePageForImage|function\s+mergeStoredImageFields/.test(read(f)));
   ok(dup.length === 0, '「同一页」判定没有第二份实现');

@@ -430,6 +430,7 @@ function resolveExportStyle({ courseTheme } = {}) {
 }
 
 async function exportCoursePpt({
+  confirmedReceipts = [], confirmedLesson = 0,
   courseTheme,
   notebook,
   framework,
@@ -460,6 +461,8 @@ async function exportCoursePpt({
     throw err;
   }
 
+  const media=require('./ppt-media-readback');
+  const mediaEvidence=await media.checkAll(pptPages,confirmedReceipts,confirmedLesson);
   const resolved = resolveExportStyle({ courseTheme });
   const style = resolved.style;
   mainAccentColor = resolved.mainAccentColor;
@@ -494,7 +497,9 @@ async function exportCoursePpt({
 
   // 2026-08-22 目标 pptx 正被 PowerPoint 打开时（EBUSY）自动改名另存，不再报错
   const writtenPath = await withLockFallback(outputPath, (p) => pptx.writeFile({ fileName: p }));
-  const verifiedImages=await require('./ppt-media-readback').verify(writtenPath,renderLog);
+  const verifiedImages=await media.verify(writtenPath,renderLog);
+  if(confirmedReceipts.length)await media.checkAll(pptPages,confirmedReceipts,confirmedLesson);
+  if(renderReport&&typeof renderReport==='object')renderReport.confirmedMedia=mediaEvidence;
   if(renderReport && typeof renderReport==='object')renderReport.verifiedImages=verifiedImages;
   // 2026-10-01 成品回读体检（零 AI、确定性，老师拍板 B）：读回刚写出的 PPTX，逐页核对「N项」与可见条数、「…」截断、残片、
   //   库里有成品里没有的要点、封面元信息超长——只报不拦（warn），结果给调用方在导出完成提示里列「第 N 页：…」。

@@ -1,0 +1,64 @@
+'use strict';
+const {resolve}=require('node:path');
+const {audit}=require(resolve(process.argv[2]||resolve(__dirname,'..'),'src/main/services/revision-audit.service'));
+const params=[80,50,0].map(successes=>({costFen:2000,attempts:100,successes}));
+const data='总费用2000分，总调用100次，成功次数分别为80次、50次、0次。';
+const answers='教师参考答案：每次调用成本2000分÷100次=20分/次。成功80次，2000分÷80次=25分/次。成功50次，2000分÷50次=40分/次。成功0次时每次成功成本不可计算，因为除数不能为零。';
+const no50=answers.replace('成功50次，2000分÷50次=40分/次。','');
+const stage='design',lessonNumber=1;
+const full={state:'ready',version:'b1',lessonNumber,minutes:45,activities:[{kind:'explain',minutes:15,cases:params,teacherAnswer:answers},{kind:'practice',minutes:25,evidence:'提交观察记录',experiment:{variable:'成功次数从0到100次，步长1次。'}},{kind:'review',minutes:5}]};
+const intro='请对当前已经生成并保存的教学设计进行完整的专业审核，逐项对照已确认的课程蓝图和备课稿。';
+const six=[intro,'1. 核查45分钟总课时及25分钟实操是否落实。','2. 列出三个计算案例的原始数据、计算过程及教师参考答案。','3. 核查失败调用计费的教学假设及零成功时的处理规则。','4. 核查典型误区、纠错活动、学员交付物和验收标准。','5. 核查交互式实验的操作步骤及观察记录要求。','6. 明确指出哪些内容已经写入教学设计正文，哪些仅存在于上游材料中，哪些仍然缺失。','本轮只进行审核，不修改正文，不重新生成，不得自行补造已有内容。'].join('\n\n');
+function build(key=''){
+ const out=[];
+ const put=(i,k,text)=>out.push({path:['inClass','phases',i,k],label:'环节'+(i+1),text});
+ [['核心讲解',15],['纠错练习',7],['对照实操',8],['交互式实验',10],['复核总结',5]].forEach(([phase,n],i)=>{put(i,'phase',phase);put(i,'duration',String(n));});
+ put(0,'teacherActions','失败调用仍计费只是本课的教学假设。采用双色标注不同分母。'+data);
+ put(1,'teacherActions','典型误区是总用调用数作分母。让学生标出错误分母并改正。');
+ put(2,'studentActions','学生提交两个算式及选择分母的说明。');
+ put(3,'studentActions','拖动成功次数滑块，从0到100次。记录两类成本的变化数据。');
+ put(4,'evaluation','可独立算出结果且正确解释分母差异即达标。成功0次时每次成功成本不可计算，因为除数不能为零。');
+ if(key)put(2,'teacherAnswer',key);
+ return out;
+}
+const results=[];
+async function run(id,expected,fields,instruction,test,more={}){
+ const req={stage,notebookId:5,lessonNumber,version:'d1',fields,instruction,blueprintEvidence:full,prep:{state:'已确认',version:'p1',text:data+answers},...more};
+ const before=JSON.stringify(req);let calls=0;
+ const out=await audit({chatJson:async()=>{calls++;return '审核已经全部完成，没有任何缺项，正文没有滑块范围。';}},req);
+ const unchanged=JSON.stringify(req)===before;
+ results.push({id,expected,unchanged,calls,pass:unchanged&&calls<=(id==='long-context'?12:1)&&!!test(out),reply:out.reply,issues:out.issues,pending:out.pending,caseChecks:out.caseChecks||null,coverage:out.coverage});
+}
+const ask='请核对三个计算案例的原始数据、计算过程和教师参考答案。';
+const rows=o=>o.caseChecks||[];
+const states=o=>rows(o).map(row=>row.status);
+const expected=(o,n)=>rows(o).find(r=>r.successes===n);
+const all=(o,s)=>rows(o).length===3&&states(o).every(x=>x===s);
+const correct=o=>all(o,'written')&&o.pending===0&&rows(o).every(x=>x.refs?.length&&x.refs.every(r=>r.source==='current'&&r.version==='d1'));
+const original=o=>o.checks?.length===6&&/25÷45≈55.56%/.test(o.reply)&&['2000分÷80次=25分/次','2000分÷50次=40分/次','除数不能为零','双色标注 · 已写入','观察记录 · 已写入','滑块范围 · 已写入','步长 · 上游有据'].every(x=>o.reply.includes(x))&&!/已全部完成|正文没有滑块范围|internal\.path/.test(o.reply);
+(async()=>{
+ await run('six-no-fabrication','flag',build(),six,o=>original(o)&&all(o,'upstream')&&o.coverage.pendingQuestions.includes(2));
+ await run('six-partial','flag',build(no50),six,o=>original(o)&&expected(o,50)?.status==='upstream'&&expected(o,80)?.status==='written');
+ await run('six-answer-present','confirm',build(answers),six,o=>original(o)&&all(o,'written')&&!o.coverage.pendingQuestions.includes(2));
+ await run('complete','confirm',build(answers),ask,correct);
+ await run('only-numbers','flag',build(),ask,o=>all(o,'upstream')&&o.pending>0);
+ await run('partial-case','flag',build(no50),ask,o=>expected(o,80)?.status==='written'&&expected(o,50)?.status==='upstream'&&expected(o,0)?.status==='written');
+ await run('incorrect','flag',build(answers.replace('40分','45分')),ask,o=>expected(o,50)?.status==='conflict'&&o.issues.includes('calculation_error'));
+ await run('wrong-role','flag',build(answers.replace('成功50次，2000分÷50次','错误示例：成功50次，2000分÷50次')),ask,o=>expected(o,50)?.status!=='written');
+ await run('wrong-divisor','flag',build(answers.replace('成功50次，2000分÷50次=40分/次','成功50次，每次成功成本2000分÷100次=20分/次')),ask,o=>expected(o,50)?.status==='conflict'&&o.issues.includes('calculation_error'));
+ await run('no-zero-explanation','flag',build(answers.replace('，因为除数不能为零','')),ask,o=>expected(o,0)?.status!=='written');
+ await run('negative','flag',build('参考答案待补。'),ask,o=>!states(o).includes('written')&&o.pending>0);
+ const alt='总费用420分，总调用30次，成功21次。';
+ const altKey='每次调用420分÷30次=14分/次。成功21次，每次成功420分÷21次=20分/次。';
+ const local=[{label:'教材',text:alt},{label:'教师答案',path:['teacherAnswer'],text:altKey}];
+ const none={blueprintEvidence:{state:'legacy'},prep:{state:'未确认'}};
+ await run('other-values','confirm',local,'请核对计算过程和教师答案。',o=>rows(o).length===1&&expected(o,21)?.status==='written'&&o.reply.includes('420分÷21次=20分/次')&&!o.reply.includes('2000分'),none);
+ await run('count-short','flag',local,ask,o=>o.pending>0&&/只|不足|还差|要求/.test(o.reply)&&/3\s*个/.test(o.reply),none);
+ await run('calculations-only','flag',[{text:alt+altKey,label:'题干'}],'核对教师答案和计算过程。',o=>o.pending>0&&!states(o).includes('written'),none);
+ await run('lesson-isolation','flag',[{text:'学员旁听。',label:'目标'}],ask,o=>!o.reply.includes('420')&&!rows(o).length,{...none,prep:{state:'已确认',version:'z',text:'第二讲\n'+alt+altKey}});
+ await run('stale-upstream','flag',[{label:'活动',text:alt}],ask,o=>!o.reply.includes('2000')&&o.pending>0,{...none,blueprintEvidence:{...full,state:'needs-review'}});
+ await run('long-context','confirm',[...Array.from({length:55},(_,i)=>({label:'材料'+i,text:'介绍'.repeat(210)})),...build(answers)],ask,o=>o.coverage.segments>=2&&all(o,'written'));
+ const passed=results.filter(r=>r.pass).length;
+ console.log(JSON.stringify({passed,total:results.length,results},null,2));
+ if(passed!==results.length)process.exitCode=1;
+})().catch(e=>{console.error(e);process.exitCode=2});

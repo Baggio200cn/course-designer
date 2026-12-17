@@ -30,7 +30,7 @@ function assertBasis(state,p) {
 function operation(p,changes) {
   if (!p.operationId) return null;
   if (!/^[a-z0-9_-]{8,100}$/i.test(p.operationId)) throw Error('操作编号无效');
-  return {id:p.operationId, request:hash([p.notebookId,p.artifactId,p.version,p.basis,p.stage,p.lessonNumber,
+  return {id:p.operationId, request:hash([p.notebookId,p.artifactId,p.version,p.basis,p.stage,p.lessonNumber,...(p.offer?[p.offer.scope]:[]),
     changes.map(({path,text})=>[path,text])])};
 }
 
@@ -47,4 +47,16 @@ function replay(a,op,p) {
     throw Error('该操作对应的内容已变化，请刷新后核对。');
   return {saved:true,replayed:true,receipt:verified(a,a.content,p.version),message:'已核对此前保存的草稿，未重复写入。'};
 }
-module.exports={basis,assertBasis,operation,verified,replay,hash};
+// Keep the write + re-read inside the same transaction. Desktop JSON calls share a queue.
+const queues=new WeakMap();
+async function serialize(db,notebookId,work) {
+  const id=Number(notebookId);
+  if(!Number.isSafeInteger(id)||id<=0)throw Error('请选择课程。');
+  if(db.kind==='pg')return require('./course-material-write.service').withNotebookLock(db,id,work);
+  let byCourse=queues.get(db);
+  if(!byCourse){byCourse=new Map();queues.set(db,byCourse);}
+  const done=(byCourse.get(id)||Promise.resolve()).catch(()=>{}).then(work);
+  byCourse.set(id,done);
+  try{return await done;}finally{if(byCourse.get(id)===done)byCourse.delete(id);}
+}
+module.exports={serialize,basis,assertBasis,operation,verified,replay,hash};
