@@ -2190,20 +2190,41 @@ await test('codex#1 · lessonListV2 去重用多来源解析 + 解析不到用 a
     '去重键未在解析不到节次时用 artifact id 保底（会把导入讲稿全归 0-0 误删）');
 });
 
-await test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止导出）', () => {
+await test('codex#2 · 报告导出守卫判断保存成功（失败保 dirty + 中止导出）', async () => {
   const rs = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'ReportStage.jsx'), 'utf8');
   const app = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'renderer', 'src', 'v2', 'V2App.jsx'), 'utf8');
-  // handleSaveReport 返回 boolean（失败 return false / 成功 return true）
-  assert(/const handleSaveReport = async[\s\S]{0,160}return false;/.test(app),
-    'handleSaveReport 未在早退/保存失败时 return false');
-  assert(/实施报告（含手填内容）已保存。'\);\s*return true;/.test(app),
-    'handleSaveReport 未在保存成功时 return true');
-  // onSave 只在成功时清 dirty 并返回 ok
-  assert(/const ok = await handleSaveReport\(reportState\);\s*if \(ok\) setDirty\(false\);\s*return ok;/.test(rs),
-    'onSave 仍无条件 setDirty(false)（保存失败也清 dirty）');
-  // 导出守卫：保存失败中止导出
-  assert(/const saved = await onSave\(\);\s*if \(!saved\)[\s\S]{0,80}return;/.test(rs),
-    '导出守卫未在保存失败时中止导出（仍会导出旧版）');
+  // Exercise actual component callbacks. A successful save now returns the readback identity.
+  const take = (body, name) => {
+    const start = body.indexOf('  const ' + name + ' = async');
+    const end = body.indexOf('\n  };', start);
+    assert(start >= 0 && end > start, '找不到报告回调 ' + name);
+    return body.slice(start, end + 5);
+  };
+  const source = [take(app, 'handleSaveReport'), take(rs,'onSave'), take(rs,'onExport'),
+    'onExport("word")'].join('\n');
+  for (const mode of ['cancel', 'failed', 'unverified', 'switched', 'ok']) {
+    const exports = [], dirty = [], writes = [];
+    const reportState = { report:{title:'改稿'}, artifactId:13, version:3 };
+    await require('node:vm').runInNewContext(source, {
+      dirty:true, report:reportState.report, reportState, selectedNotebookId:7,
+      selectedNotebookIdRef:{current:mode === 'switched' ? 9 : 7},
+      api:{saveReportV2: async request => {
+        writes.push(request);
+        return {success:mode !== 'failed', data:{verified:mode !== 'unverified',artifactId:15,version:4}};
+      }},
+      window:{confirm:()=>mode !== 'cancel',alert:()=>{}}, setDirty:value=>dirty.push(value),
+      setSaving(){}, setExportingFormat(){}, setReportState(){}, setAssistantStatus(){},
+      handleExportReport:async (format, ref)=>exports.push(ref),
+    });
+    assert(writes.length === (mode==='cancel' ? 0 : 1), '报告保存次数有误 '+mode);
+    if (writes.length) assert(writes[0].expectedRevision===3, '未守住基版');
+    if (mode==='ok') {
+      assert(dirty.length===1 && dirty[0]===false, '保存成功未清除未保存状态');
+      assert(exports.length===1 && exports[0].artifactId===15 && exports[0].version===4, '未按回读版本导出');
+    } else assert(dirty.length===0 && exports.length===0, '取消、失败或切课后清除了未保存状态或导出了旧稿 '+mode);
+  }
+  assert(/artifactId:\s*reference\.artifactId,\s*expectedRevision:\s*reference\.version/.test(app),
+    '报告导出接口未绑定回读版本');
 });
 
 // ── 【43】老师反馈（2026-05-31）：测验题量按「整节课总量」夹 3-5 题，不再每页出题膨胀到 30 ──────

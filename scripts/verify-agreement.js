@@ -15,6 +15,15 @@ const provider=kind=>({resolveProviderConfig:()=>({}),createAiClientByConfig:()=
 (async()=>{
   for (const t of ['只进行审核，不修改正文','请只读核对','请勿修改正文，只需分析','仅检查课时','不要重新生成','禁止改稿'])assert(policy.explicitRead(t),t);
   for (const t of ['请改活动一，保留课时','只修改第4镜，不动口播','列出四道题','更新课稿，不修改课时'])assert(!policy.explicitRead(t),t);
+  for (const t of ['请为测试班客户经理准备一节核对原文并填写验收记录的课，仅用已上传的合成教学材料，45分钟。',
+    '请备一堂分析唐诗意象的公开课。','给美术班设计一节评价构图的课。','请为一班规划两节讨论文本依据的阅读课。','帮我准备一份核算成本的教案。']) {
+    assert(!policy.explicitRead(t),t);
+    assert(require('../src/shared/teacher-turn-policy').discussionOnly({mode:'question',instruction:t}));
+  }
+  for (const t of ['请核对我准备的一节阅读课。','准备一节核对记录的课是否合理？','暂缓准备一节核对原文的课，先提建议。',
+    '请为测试班准备一节核对凭证的课，先不改稿。','请为测试班准备一节核对数据的课，本轮只审核。',
+    '请检查已准备的课程。','请为一班核查一节课的计算依据。','先分析课程需求，再考虑准备一节复算成本的课。',
+    '请准备一节核对账单的课，等我确认后再动笔。','请准备一节核对原文的课。请先分析风险。']) assert(policy.explicitRead(t),t);
   const p={notebookId:1,stage:'design',lessonNumber:2,reviewTarget:['version1','page1'],instruction:'修订活动一，保留25分钟实操。'};
   const plan=await understand(db,p,provider('edit'));
   const check={...p,checkHandoff:plan.handoffKey,agreement:plan.agreement,originalInstruction:p.instruction,summary:plan.reply};

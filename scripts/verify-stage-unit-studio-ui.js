@@ -26,7 +26,7 @@ async function main(){
           revisionReview={{api,notebookId:45,stage,lessonNumber:2,onSaved:()=>{}}}><div>已有单节工作区</div></LessonWorkbench></>;}
     createRoot(document.getElementById('root')).render(<App/>);`,
     resolveDir:path.resolve(__dirname,'..'),loader:'jsx'},outfile:'stage-test.js',bundle:true,write:false,
-    loader:{'.webp':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
+    loader:{'.webp':'dataurl','.png':'dataurl'},define:{'process.env.NODE_ENV':'"production"'}});
   const browser=await chromium.launch({executablePath:require('../src/server/browser-shim').findChromium(),headless:true});
   const db=Object.fromEntries(Object.keys(stageNames).map(s=>[s,lessons(s)])),calls=[];
   let failReview=false;

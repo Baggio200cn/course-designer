@@ -38,10 +38,22 @@ function requestedParts(clause) {
 // Allow a separate, explicit edit after a review, still subject to adoption.
 const enquiry=/(?:请问|能否|可否|是否|要不要|是不是|有没有必要|值不值得|哪些|哪儿|为什么|为何|如何|有无|你觉得|你认为|我想知道|只想知道|值得(?:修改|调整)|有何|有什么|怎么|对吗|合适吗|吗$)/;
 const readTask=/(?:核对|核查|审核|查验|核实|审查|检查|评审|审阅|复核|复查|复算|验算|核算|检验|对照|评估|点评|解释|分析|讨论|谈谈|说说|讲讲|评价一下|给出理由|提供建议|提出建议|看看|比对|评价)/;
+// A verb inside the subject of a requested lesson describes the learners'
+// task. Limit this exception to one complete noun phrase. An additional
+// instruction or a question still has its own independent read-only guard.
+const lessonRequest=/^(?:请你?|麻烦你?)?(?:帮我|替我)?(?:(?:为|给|面向)[^，。！？；,;!?]{1,32}?)?(?:准备|备|设计|规划|编排|安排)[一二三四五六七八九十两\d]+[节堂份次门]/u;
+function topicOfLesson(c,index){
+  const start=lessonRequest.exec(c);
+  if(!start||index<start[0].length)return false;
+  const topic=c.slice(start[0].length);
+  if(/(?:先|只需|仅需|再请|然后|接着|暂缓|等我|不要|请你|请帮|之前|之后|建议|是否|待确认)/.test(topic))return false;
+  return /^.+的(?:[\u4e00-\u9fff]{0,8}课(?:程)?|教案|备课稿|教学设计|课件|教学方案)$/.test(topic);
+}
 function requestsAssessment(clauses){
   return clauses.some(c=>{
     const task=readTask.exec(c);
     if(!task)return false;
+    if(topicOfLesson(c,task.index))return false;
     const after=c.slice(task.index+task[0].length);
     // A stage name followed by an allocation is a planning instruction.
     if(/^(?:环节|活动)?(?:预?留|用|安排|分配|占|为|设为|增加|减少)\d+(?:分钟|分|学时|课时)/.test(after))return false;

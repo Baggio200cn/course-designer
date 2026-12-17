@@ -969,9 +969,12 @@ const fakeDb = {
       // ═══ 2026-08-18 微课精修（老师："应该是word文档 + AI助手讨论修改 + 确认输出"）═══
       ok(/v2:microVideoChatPatch/.test(mvh34) && /loadPrompt\('micro-video-chat-patch'\)/.test(mvh34),
         'AI 讨论修改 IPC 落地（H2：ipc子文件；H5：提示词在 prompts/micro-video-chat-patch.md）');
-      ok(read('prompts/micro-video-chat-patch.md').includes('一一对应')
-        && read('prompts/micro-video-chat-patch.md').includes('60-90'),
-        'patch 提示词守 schema 契约（分镜=提示词一一对应、总时长 60-90s）');
+      const patchRules = read('prompts/micro-video-chat-patch.md');
+      ok(patchRules.includes('一一对应') && patchRules.includes('90-150')
+        && patchRules.includes('每镜最多 15 秒') && patchRules.includes('只有老师明确授权')
+        && patchRules.includes('镜头顺序、时长和口播') && patchRules.includes('旧稿时长不同也不得擅自套用新标准')
+        && !patchRules.includes('60-90'),
+        '整段新方案和生成器一致，每镜不超过 15 秒。局部修改保留原方案时长和口播，分镜和提示词一一对应');
       ok(/normalizeMicroVideo\(\{/.test(mvh34) && /patched\.lessonNumber = currentPlan\.lessonNumber/.test(mvh34),
         'patch 结果过 normalize 保 schema + 节次标签随原方案继承（按节铁律不丢节）');
       ok(/microVideoChatPatchV2/.test(read('src/preload/index.js')), 'preload 暴露 microVideoChatPatchV2');
@@ -2915,7 +2918,7 @@ const fakeDb = {
         // ── B8（审计🟡①：能力位路由基础设施，不切默认模型）─────────────────────
         {
           const { resolveProviderConfig } = require('../src/main/api/provider-config');
-          const db8 = { getApiKey: (k) => ({ ark_endpoint_text: 'ep-t', ark_endpoint_purpose_judge: 'ep-j', ark: 'k' }[k] || '') };
+          const db8 = { getApiKey: (k) => ({ ai_provider: 'ark', ark_endpoint_text: 'ep-t', ark_endpoint_purpose_judge: 'ep-j', ark: 'k' }[k] || '') };
           const r1 = await resolveProviderConfig({ payload: {}, db: db8, purpose: 'judge' });
           const r2 = await resolveProviderConfig({ payload: {}, db: db8, purpose: 'quiz' });
           const r3 = await resolveProviderConfig({ payload: {}, db: db8 });
