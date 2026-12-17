@@ -3,7 +3,8 @@
 const {names,tech,visible}=require('./review-index.service');
 const {problem}=require('../../shared/teacher-turn-policy');
 const {applicability}=require('./review-meaning.service');
-const {calculationReport}=require('./review-calculation.service');
+const {plan,review}=require('./review-report.service');
+const {timing,calculationReport}=require('./review-calculation.service');
 
 const limit=12000;
 function isRecheck(text=''){
@@ -83,18 +84,43 @@ function renderRecheck({index,blue,reply,prior,instruction}){
     checks.push({id:i+1,pendingItems:Number(pending),topics:['复审'],results:[{status,source:[f.source],location:f.location}]});
     lines.push('上轮「'+visible(s).slice(0,90)+'」\n复审 · '+status+'。'+reason+'\n'+source+' · '+f.location+'「'+quote+'」');
   }
+  // Independent checks of the prior claims. Never turn presentation instructions into lesson topics.
+  const topics=new Set(),denials=new Set();
+  for(const s of prior)for(const row of plan(s,'',index))for(const t of row.topics){
+    topics.add(t);
+    if(/仅(?:存在于|在)?(?:上游|蓝图)|只在蓝图/.test(s)&&/零成功结论|双色标注|观察记录|学员交付/.test(t))denials.add(t);
+  }
+  if(topics.has('时长')){
+    const clock=timing(index,instruction,blue);
+    lines.push(...clock.lines);
+    if(clock.conflict)issues.add('calculation_error');
+  }
+  const citations=[];
+  for(const t of ['计费假设','零成功结论','数学原因','典型误区','纠错活动','学员交付','验收标准','滑块范围','步长','操作步骤','观察记录','双色标注','视觉规范']){
+    if(!topics.has(t))continue;
+    const fact=review(index,t);
+    if(!fact.source.length&&!fact.conflict&&!['数学原因','步长','视觉规范'].includes(t))continue;
+    if(fact.conflict)issues.add('citation_conflict');
+    const denied=denials.has(t);
+    const note=denied&&fact.status==='已写入'?'正文有直接依据，不能把这一点整体归为仅上游有。':'';
+    citations.push(note+fact.line);
+  }
+  if(citations.length)lines.push('独立核对的依据（逐项区分，单项有据不代表整项完整）\n'+citations.join('\n'));
   const missing=prior.filter((_,i)=>!covered.has(i));
   if(missing.length){
     issues.add('answer_missing');
-    lines.push('未能核实上轮 '+missing.length+' 项判断，包括'+missing.slice(0,3).map(s=>'「'+visible(s).slice(0,48)+'」').join('、')+'。不能据此判断正文缺失。');
+    lines.push('上轮仍有 '+missing.length+' 项判断未能逐条确认，包括'+missing.slice(0,3).map(s=>'「'+visible(s).slice(0,48)+'」').join('、')+'。不能据此判断正文缺失。');
   }
   if(!prior.length){issues.add('answer_missing');lines.push('没有可核对的同版上轮答复。请提供需要复核的原判断。');}
   const current=index.fragments.filter(f=>f.source==='current'&&index.verify(f)).map(f=>f.quote).join('\n');
   if(/规律|边界|成立条件/.test(instruction)&&/每次成功成本/.test(current)&&/总调用|调用次数/.test(current)&&/总费用|费用固定/.test(current)){
     lines.push('系统复核 · 总费用为正且固定、总调用次数固定时，每次调用成本不变。成功次数大于零时，成功次数越少，每次成功成本越高。成功次数为零时，除数为零，每次成功成本不可计算。这是推导，不能代替正文。');
   }
-  if(math.hasMath&&/复算|验算|计算案例|算式/.test(instruction))lines.push(...math.lines);
-  const pending=missing.length+Number(!prior.length)+checks.reduce((n,c)=>n+c.pendingItems,0);
+  if(math.hasMath&&(topics.has('计算')||topics.has('教师答案')||/复算|验算|计算案例|算式/.test(instruction))){
+    lines.push(...math.lines);
+    if(math.conflict)issues.add('calculation_error');
+  }
+  const pending=Math.max(Number(issues.has('calculation_error')||issues.has('citation_conflict')),missing.length+Number(!prior.length)+checks.reduce((n,c)=>n+c.pendingItems,0));
   return {reply:lines.join('\n\n')+'\n\n只读复审，未修改正文。',checks,issues:[...issues],pending};
 }
 module.exports={isRecheck,claims,prompt,renderRecheck,limit};

@@ -41,6 +41,14 @@ async function run(){
   const partial=await replay(mixed,[answer(p),answer(z,{quote:z.falseQuote})]);
   assert.equal(partial.pending,1);
   assert(partial.reply.includes(p.reason)&&!partial.reply.includes(z.falseQuote));
+  const follow=await replay(sample(p,{
+    previousAnswer:'一、零成功时的处理规则仅在上游。\n二、课程视觉规范仅在蓝图。\n三、交互式实验的观察记录和滑块范围待核。\n四、三个计算案例与参考答案待核。',
+    fields:[...mixed.fields,...sample(library.pairs[2]).fields,{label:'教师活动',text:'拖动滑块从0到100次调整。总调用100次，总费用2000分，成功80次。成功次数分别为50次、0次。'}],
+    blueprintEvidence:{state:'ready',version:'v1',activities:[{experiment:{variable:'成功次数从0到100次，步长1次。'}}]}
+  }),'待核。');
+  for(const fragment of ['双色标注 · 已写入','观察记录 · 已写入','零成功结论 · 已写入','滑块范围 · 已写入','步长 · 上游有据','不可计算','不能把这一点整体归为仅上游有'])
+    assert(follow.reply.includes(fragment),fragment+' '+follow.reply);
+  assert(follow.pending>0&&!follow.reply.includes('哈希值'));
   const plain=await replay(sample(p),'上轮误判，教师活动写明“用双色标注两类成本的分母差异”，我撤回原判断。');
   assert(plain.reply.includes('我撤回原判断'));
   const prior='### 二、核查\r\n1. 基础案例（成功80次）\r\n - 原始数据：成功80次。\r\n### 三、核查\r\n1. '+p.previous+'出处为inClass/phases\r\n正文数字摘录（例）\r\n第1项 · 示例内容';
