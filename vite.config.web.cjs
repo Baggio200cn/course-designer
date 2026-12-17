@@ -15,6 +15,9 @@ module.exports = defineConfig({
     {
       name: 'yuke-web-bridge',
       transformIndexHtml(html) {
+        const assistant = process.env.YUKE_MOMA_ASSISTANT === '1'
+          ? '<script defer src="/moma-assistant/widget.js"></script>' : '';
+        html = html.replace('</head>', assistant + '</head>');
         return html.replace('<script type="module"', `<script src="${BASE}/api-bridge.js"></script>\n    <script type="module"`);
       },
     },

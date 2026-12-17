@@ -11,6 +11,7 @@ export default function ModelConnectionCheck({api, provider, disabled}) {
       const r=await api.verifyModelConnection({provider});
       if(id!==seq.current) return;
       if(!r?.success || !r.data?.verifiedAt || r.data.provider!==provider || !r.data.endpointId) throw Error(r?.error||'服务商未返回可核验的回执');
+      if (provider === 'moma') window.dispatchEvent(new Event('moma:connection-verified'));
       setStatus('默认文本已验证 · '+r.data.endpointId+' · '+new Date(r.data.verifiedAt).toLocaleString());
     } catch(e){if(id===seq.current)setStatus('验证失败 · '+e.message);}
     finally{if(id===seq.current)setBusy(false);}
