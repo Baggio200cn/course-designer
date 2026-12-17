@@ -77,13 +77,14 @@ module.exports = async function verify(test, tmp) {
     assert(negativeControls().every(x=>x.status==='expected-reject'));
     assert(negativeControls(()=>({ok:false,code:'UNRELATED'})).every(x=>x.status==='control-failed'));
   });
-  await test('预检模式不读取凭据、不建运行目录；回归索引只输出受控编号', () => {
+  await test('退役参数拒绝执行、不建运行目录；回归索引只输出受控编号', () => {
     const root = path.join(tmp,'must-not-create');
     const proc = spawnSync(process.execPath, [path.join(__dirname,'evals/nightly.js'),'--preflight-only'], {
       env:{...process.env,EVAL_NIGHTLY_RUNS_ROOT:root},encoding:'utf8',timeout:10000
     });
-    assert.equal(proc.status,0);
-    const info = JSON.parse(proc.stdout); assert.equal(info.cases.length,9); assert.equal(info.paidCalls,0);
+    assert.equal(proc.status,1);
+    assert.match(proc.stderr,/不接受命令行参数/);
+    assert.equal(proc.stdout,'');
     assert(!fs.existsSync(root));
     const index = candidateIndex([{ detail:'券余额不足 SECRET-TEACHER' },{detail:'private unrelated assignment'}]);
     assert.deepEqual(index.matches,[{id:'seedance-refused',count:1}]);

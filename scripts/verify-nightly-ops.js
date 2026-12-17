@@ -31,7 +31,7 @@ async function test(name, fn) { await fn(); console.log(`✓ ${name}`); passed++
       });
       const legacyOnly = runPlatform();
       assert.equal(legacyOnly.status, 1);
-      assert.match(legacyOnly.stderr, /预检未通过|EEXIST|ENOTDIR/);
+      assert.match(legacyOnly.stderr, /EEXIST|ENOTDIR/);
       fs.writeFileSync(path.join(paused, 'platform-eval-paused.flag'), 'user-request');
       const platformPaused = runPlatform();
       assert.equal(platformPaused.status, 1);
