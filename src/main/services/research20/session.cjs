@@ -27,4 +27,20 @@ function protect(turn,data){
   return {kind:'clarify',reply:turn.action==='pause'?'已取消待确认的方案。本轮没有修改正文，可以继续提问。':'本轮仅答疑，未修改正文。请说明需要核对的依据。'};
  return data;
 }
-module.exports={context,protect};
+// A recognition question can supplement performance evidence but cannot replace it.
+function evidenceGap(request,reply){
+ const {practical}=require('../review-action.service');
+ const text=unquote(request);
+ const recognition=/(?:选择题|单选|多选|判断题|客观题|笔试|选对答案|答题)/;
+ const replacement=/(?:仅凭|只要|只凭|只做|只用|仅用|仅做|改为|改成|替代|取代|代替|取消实操|无需实操)/;
+ const attainment=/(?:认定|证明|达标|通过考核|判定|合格|已经掌握|视为掌握)/;
+ const outcome=text.split(/[，,。；;]/).some(c=>{
+   const claim=c.split(/认定|证明|判定|视为|评价/).at(-1);
+   return practical(claim)&&/(独立|实操|亲手|动手|实作|能力|技能)/.test(claim);
+ });
+ if(!outcome||!recognition.test(text+reply))return;
+ if(![text,reply].some(t=>recognition.test(t)&&replacement.test(t)&&attainment.test(t)&&
+    !/(不能|不可|不应|不足以|无法|不得|不代表|不等于)/.test(t)))return;
+ return '选择题能核对知识理解，单凭答题结果无法认定独立操作达标。请保留学员独立操作的任务，收集作品或过程记录，并按评分标准核验。选择题可作为补充练习。';
+}
+module.exports={context,protect,evidenceGap};

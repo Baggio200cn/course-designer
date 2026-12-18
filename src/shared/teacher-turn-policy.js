@@ -100,10 +100,36 @@ function editingTarget(text){
   }
   return target;
 }
+function lessonScope(text){
+  const editable=new Set(),held=new Set(),rest=[];
+  for(const clause of text.split(/[，,。；;\n]/)){
+    const ids=Array.from(clause.matchAll(/第([一二三四五六七八九十两0-9０-９]+)节/g),m=>segment.number(m[1]));
+    const verb=editVerb.exec(clause);
+    const protectedLesson=ids.length===1&&(/只供参考|仅作参考/.test(clause)&&!verb||
+      verb&&withhold.test(clause.slice(0,verb.index))&&/^第.+节$/.test(clause.slice(verb.index+verb[0].length))||
+      /^第.+节(?:保持原样|不变|不动|不改)$/.test(clause));
+    if(protectedLesson)held.add(ids[0]);
+    else{
+      rest.push(clause);
+      if(verb&&!withhold.test(clause.slice(0,verb.index))&&!noChanges.test(clause))for(const id of ids)editable.add(id);
+    }
+  }
+  return {editable:[...editable],held:[...held],rest:rest.join('，')};
+}
+function matchesLesson(text,lesson){
+  const {editable,held}=lessonScope(String(text||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]*[」”’"]/g,'引文').replace(/\s+/g,''));
+  if(!held.length&&!editable.length)return true;
+  return !!Number(lesson)&&!held.includes(Number(lesson))&&(!editable.length||editable.every(n=>n===Number(lesson)));
+}
 function resolveEdit(instruction){
-  const raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
+  let raw=String(instruction||'').split('\n已确认的理解：')[0].replace(/[「“‘"][^」”’"\n]{1,500}[」”’"]/g,'引文').replace(/\s+/g,'');
   const edited=new Set(),kept=new Set(),units=[],except=[];
   const closed={readOnly:true,allowed:[],protected:[]};
+  const scope=lessonScope(raw);
+  if(scope.held.length){
+    if(scope.editable.length!==1||scope.held.includes(scope.editable[0]))return closed;
+    raw=scope.rest;
+  }
   const gateText=raw.replace(/(?:不必|无需|不用|不要|别)(?:再)?等待?/g,'');
   if(postponement.test(gateText)&&editVerb.test(raw))return closed;
   if(/(?:还没|并没|没有|未曾|尚未|暂未|未)(?:有)?(?:明确)?(?:同意|批准|授权|允许|确认)(?:你|您|助手)?(?:进行|开始|动笔|直接)?(?:修|改|更|调整|起草|生成|编辑|重写|润色|写入)/.test(gateText))return closed;
@@ -168,4 +194,4 @@ function problem(text){
   if(/(?:已(?:经)?(?:按(?:照)?(?:您的|你的)?(?:要求|建议|指示)|为您|帮您|替您|为你|帮你|在右(?:栏|侧))?(?:完成(?:了)?(?:修改|调整|更新|写入|保存)|改好|改完|保存|修改|写入|生成|导出|补齐|更新(?:到|至|了|完|草稿|正文|右侧|右栏|本节|[。，！]|$)|重新生成)|(?:我|助手)(?:刚才|刚刚)?(?:将|把).{0,22}(?:保存到|更新到|写入了)|(?:写入|保存|更新|修改|生成)(?:完成|成功)(?:[。，！]|$))/.test(action))return 'unfulfilled';
   return null;
 }
-module.exports={segment,resolveEdit,fieldAllowed,explicitRead,shortApproval,discussionOnly,problem};
+module.exports={matchesLesson,segment,resolveEdit,fieldAllowed,explicitRead,shortApproval,discussionOnly,problem};

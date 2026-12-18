@@ -81,6 +81,11 @@ async function understand(db,p,provider=require('../api/provider-config')) {
     data={kind:'clarify',reply:'当前没有待执行的修改，本轮未写入。'+(p.stage==='prep'?'若右侧显示缺项，可按原要求补生成。':'')+'如需新修改，请说明要调整的部分。'};
   }
   data=research.protect(turn,data);
+  const {matchesLesson}=require('../../shared/teacher-turn-policy');
+  if(['edit','approve'].includes(data.kind)&&p.lessonNumber&&!matchesLesson(request,p.lessonNumber))
+    data={kind:'clarify',reply:'当前课次与可修改的范围不一致，请分节核对。'};
+  const concern=research.evidenceGap(request,data.reply);
+  if(concern)data={kind:'answer',reply:concern};
   if(policy.explicitRead(request)&&['approve','edit'].includes(data.kind))
     data={kind:'clarify',reply:'本轮只审核，未起草或保存修改。请按已保存的正文逐项核对。'};
   if(data.kind==='approve'&&!policy.shortApproval(request))

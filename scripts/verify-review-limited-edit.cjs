@@ -17,7 +17,7 @@ const {chromium}=require('playwright-core');
 const api=new Map(),ipc={handle:(k,v)=>api.set(k,v)},deps=()=>({db});
 const raw='原有讲课内容保持不变。',edit='观察织物表面的纹理';
 const deferred=['等我点头再润色，现在给点评。','不用改，讲讲这样安排的理由。','是否需要改动标题？说说理由。'];
-const narrow='本轮请直接修改标题，正文先别动。';
+const narrow='第一节只修改标题，正文先别动，评分标准保持原样，第二节只供参考，别改第二节。';
 const checks=[],trace=[];
 let browser,page;
 provider.resolveProviderConfig=async()=>({});
@@ -38,7 +38,7 @@ async function main(){
   assert.equal(await ws.getRoot(db),dir);
   const scope={notebookId:nb.id,stage:'design',lessonNumber:1};
   const item=await db.createArtifact({...scope,type:'design_doc',metadata:{lessonNumber:1},
-    content:{title:'比较两块布料',lessonMeta:{lessonNumber:1,topic:'比较纹理'},inClass:{phases:[{phase:'实操练习',duration:'25分钟',
+    content:{title:'比较两块布料',rubric:'独立裁剪并交付样片',lessonMeta:{lessonNumber:1,topic:'比较纹理'},inClass:{phases:[{phase:'实操练习',duration:'25分钟',
       teacherActions:raw,studentActions:'学生不必提交作品，教师仅作口头示范。'}]}}});
   const fresh=()=>db.getArtifactById(item.id),base=version(await fresh());
   const old=(await call('revisionRead',scope)).data;
@@ -52,6 +52,8 @@ async function main(){
     const blocked=await call('understandTeacherRequest',{...scope,instruction});
     attempts.push({instruction,refusedDraft:!ask.success,refusedSave:!force.success,refusedPlan:blocked.success&&blocked.data.kind!=='edit'&&!blocked.data.agreement});
   }
+  const wrongLesson=await call('revisionSuggest',{...target,lessonNumber:2,instruction:narrow,path:['title']});
+  assert(!wrongLesson.success);
   const outside=await call('revisionSuggest',{...target,instruction:'只改标题，保留其他内容。'});
   const broad=await call('revisionSuggest',{...target,mode:'whole',instruction:narrow});
   const contradiction=await call('revisionSuggest',{...target,path:['title'],instruction:'只修改标题，标题不要改动。'});
