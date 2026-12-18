@@ -1,3 +1,4 @@
+import LessonMaps from '../LessonMaps';
 import turnPolicy from '../../../../shared/teacher-turn-policy';
 import ReadingSplit from './ReadingSplit';
 import useTeacherUnderstanding from '../useTeacherUnderstanding';
@@ -279,6 +280,7 @@ function RevisionWorkspace({ api, notebookId, stage, lessonNumber, onSaved, disa
                 {data.evidence.audience && <p>授课对象 · {data.evidence.audience}</p>}
                 {data.evidence.goal && <p>本节目标 · {data.evidence.goal}</p>}
                 {data.evidence.minutes && <p>本节用时 · {data.evidence.minutes} 分钟</p>}
+                {data.maps && data.maps.version===data.evidence.version && <LessonMaps maps={data.maps}/>}
                 {data.evidence.points?.map((point, index) => <p key={index}>{point.title} · {point.locator || point.teacherDesign || '回蓝图核对依据'}</p>)}
                 {data.evidence.lessons?.map(lesson => <p key={lesson.session}>第 {lesson.session} 节 · {lesson.level || ''} {lesson.minutes} 分钟</p>)}
               </> : <p>{data?.evidence?.reason || '当前课程没有已确认的结构化蓝图。'}</p>}

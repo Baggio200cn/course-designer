@@ -653,16 +653,30 @@ function register(ipcMain, getDeps) {
       const wantId = payload.artifactId ? Number(payload.artifactId) : null;
       const designDocs = items.filter((a) => a.type === 'design_doc' && a.stage === 'design');
       const latest = (wantId && designDocs.find((a) => Number(a.id) === wantId)) || designDocs[0] || null;
+      const strict = payload.requireConfirmed === true;
+      const lessonOf = a => Number(a?.metadata?.lessonNumber || a?.content?.lessonMeta?.lessonNumber);
+      const versionOf = require('../../services/artifact-revision.service').version;
+      const validateSource = a => {
+        if (!a || !wantId || Number(a.id)!==wantId || lessonOf(a)!==Number(payload.lessonNumber)
+          || !a.confirmed || !['confirmed','exported'].includes(a.status) || a.dirty || screenDesign
+          || String(payload.expectedUpdatedAt)!==String(a.updatedAt)
+          || !require('node:util').isDeepStrictEqual(a.content,payload.expectedContent)) {
+          throw Error('本节确认稿已变化，请刷新后重新核对');
+        }
+      };
+      if (strict) validateSource(latest);
+      const sourceVersion = strict ? versionOf(latest) : null;
       if (!screenDesign && (!latest || !latest.content)) {
         return { success: false, error: '尚未生成教学设计，无法导出' };
       }
       // 嵌入信息图：优先用老师标记的"最终版"（confirmed=true），否则用最新一张
       const allInfographics = items
-        .filter((a) => a.type === 'design_infographic' && a.stage === 'design')
+        .filter((a) => a.type === 'design_infographic' && a.stage === 'design' && (!strict || (a.confirmed && lessonOf(a)===Number(payload.lessonNumber) && a.sourceArtifactIds?.includes(wantId))))
         .sort((a, b) => new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt));
       const chosenInfographic = allInfographics.find((a) => a.confirmed) || allInfographics[0] || null;
       const infographicPath = chosenInfographic?.storagePath || null;
 
+      if(strict && chosenInfographic && (!infographicPath || !require('fs').existsSync(infographicPath))) throw Error('已确认的配图缺失，请核对后再下载');
       const win = mainWindow || null;
       const picked = await dialog.showSaveDialog(win, {
         title: '导出教学设计 Word',
@@ -679,13 +693,20 @@ function register(ipcMain, getDeps) {
         infographicPath,
       });
 
+      let receipt = {};
+      if(strict){
+        const current = (await db.listArtifacts({notebookId:id})).find(a=>Number(a.id)===wantId);
+        validateSource(current);
+        if(versionOf(current)!==sourceVersion) throw Error('下载期间确认稿已变化，请刷新');
+        receipt = {sourceVersion,lessonNumber:lessonOf(current),sha256:require('crypto').createHash('sha256').update(await require('fs').promises.readFile(outputPath)).digest('hex')};
+      }
       if (typeof db.createArtifact === 'function') {
         await db.createArtifact({
           notebookId: id,
           type: 'design_export_word',
           stage: 'design',
           title: `${notebook.name || '课程'}-教学设计 Word 导出`,
-          content: { filePath: outputPath },
+          content: { filePath: outputPath, ...receipt },
           format: 'docx',
           status: 'exported',
           confirmed: true,
@@ -695,7 +716,7 @@ function register(ipcMain, getDeps) {
         });
       }
 
-      return { success: true, data: { filePath: outputPath } };
+      return { success: true, data: { filePath: outputPath, ...receipt } };
     } catch (error) {
       console.error('[v2:exportDesignWord] 异常：', error);
       return { success: false, error: error.message };

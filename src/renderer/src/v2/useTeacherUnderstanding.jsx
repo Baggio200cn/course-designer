@@ -46,13 +46,13 @@ export default function useTeacherUnderstanding(api,scope,version,input,setInput
       }
       append(data.data.reply,'助手');
       setPreview({key,kind:data.data.kind,text:data.data.reply,receipt:data.data.contextReceipt});
-      if(data.data.kind==='answer' && previous) setPending({...previous,input:emptyInput});
+      if(data.data.kind==='answer' && !data.data.discardPending && previous) setPending({...previous,input:emptyInput});
       if(data.data.kind==='edit')setPending({key,input:emptyInput,execute,instruction:instruction.trim(),agreement:data.data.agreement,summary:data.data.reply,handoffKey:data.data.handoffKey});
     } catch(e){
       if(seq===serial.current){
         if(resetComposer) resetComposer(true);
         else setInput(value=>value===''?input:value);
-        if(previous) setPending(previous);
+        if(previous && !/暂停|先别改|先别写|暂缓|取消|撤销/.test(instruction)) setPending(previous);
         append(e.message,'驭课');
       }
     }

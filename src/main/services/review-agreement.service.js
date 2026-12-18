@@ -8,7 +8,7 @@ function room(p){
   return [Number(p.notebookId),p.stage,Number(p.lessonNumber)||0,Number(p.pageNumber)||0];
 }
 function keep(text){
-  return String(text||'').split(/[，,。；;\n]/).map(s=>s.trim()).filter(s=>/保留|不变|不动|别动|不要动|先别|维持|不得|不要|不改|必须|不超过|不低于|禁止/.test(s));
+  return String(text||'').split(/[，,。；;\n]/).map(s=>s.trim()).filter(s=>/保持原样|照旧|原封不动|只供参考|仅作参考|别改|保留|不变|不动|别动|不要动|先别|维持|不得|不要|不改|必须|不超过|不低于|禁止/.test(s));
 }
 function makeAgreement(p,request,reply,key){
   const target=hash(p.reviewTarget||null);
@@ -20,12 +20,12 @@ async function verify(db,p,key){
   const a=p.agreement;
   if(!a)return; // Old clients still have upstream and artifact compare-and-set checks.
   const rows=await db.listArtifacts({notebookId:Number(p.notebookId),type:DISCUSSION});
-  const latest=rows.filter(x=>x.status!=='deleted' && x.content?.kind==='edit' &&
+  const latest=rows.filter(x=>x.status!=='deleted' && (x.content?.kind==='edit'||x.content?.researchDecision==='pause') &&
     x.content.stage===p.stage && (x.content.lessonNumber||null)===(Number(p.lessonNumber)||null) &&
     (x.content.pageNumber||null)===(Number(p.pageNumber)||null))
     .sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||''))||Number(y.id)-Number(x.id))[0]?.content;
   const saved=latest?.handoff?.agreement;
-  if(!saved || saved.id!==a.id || saved.plan!==a.plan || saved.key!==key ||
+  if(!saved || hash(saved.keep)!==hash(a.keep)||saved.id!==a.id || saved.plan!==a.plan || saved.key!==key ||
      saved.target!==hash(p.reviewTarget||null) || latest.teacher!==p.originalInstruction || latest.assistant!==p.summary ||
      saved.plan!==hash([room(p),saved.target,key,latest.teacher,latest.assistant,keep(latest.teacher)]))
     throw Error('方案、保留项或课程版本已变化，请核对本轮理解。');

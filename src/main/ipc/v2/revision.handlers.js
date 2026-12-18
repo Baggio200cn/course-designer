@@ -103,12 +103,20 @@ function register(ipcMain, getDeps) {
     return review.reviewStage({ stage: p.stage, artifacts, scheduleRows, notebook }).items
       .find(x => x.artifactId === artifact.id)?.findings || [];
   }
+  function confirmedMaps(artifacts,notebook,p,evidence){
+    if(evidence.state!=='ready'||!p.lessonNumber||['schedule','report'].includes(p.stage))return;
+    const binding=require('../../services/teaching-plan-contract.service').readLessonBlueprint(artifacts,notebook.courseMaterials||[],p.lessonNumber);
+    if(!binding||binding.version!==evidence.version||binding.artifact.id!==evidence.artifactId)throw Error('蓝图已变化，请刷新后核对。');
+    return {version:binding.version,session:Number(p.lessonNumber),
+      ...require('../../../shared/blueprint-evidence').lessonMaps(binding.lesson.points,binding.lesson.activities)};
+  }
   ipcMain.handle('v2:revisionRead', wrap(async ({ db }, p) => {
     const { notebook, artifacts, artifact: a } = await svc.read(db, p);
     const findings = currentFindings(p, notebook, artifacts, a);
     const evidence=readRevisionEvidence(p.stage,p.lessonNumber,notebook,artifacts);
     return { artifactId: a.id, basis:execution.basis({notebook,artifacts},p), version: svc.version(a), fields: revisionFields(p.stage, a.content), findings,
       evidence, alignment:graph.inspect(artifacts,p,evidence),
+      maps:confirmedMaps(artifacts,notebook,p,evidence),
       checked: Boolean(review.STAGE_TYPE[p.stage]), history: (a.metadata?.teacherRevisions || [])
         .filter(record => p.stage !== 'ppt' || !isPptNote(record.path || [])) };
   }));
@@ -124,6 +132,7 @@ function register(ipcMain, getDeps) {
     if(!question&&batch&&turnPolicy.segment.scoped(editing))throw Error('请一次选择一处段落，不可整节起草。');
     const editable = revisionFields(p.stage, a.content);
     const field = editable.find(f => JSON.stringify(f.path) === JSON.stringify(p.path));
+    if(!question&&!turnPolicy.matchesLesson(p.instruction,p.lessonNumber))throw Error("请核对本轮允许修改的课次。");
     if(!question && !batch && field && !turnPolicy.fieldAllowed(editing,field.path,field))throw Error('当前位置不在本轮可修改范围内，请核对需要修改的位置。');
     if (!batch && !question && !field) throw new Error('请选择可编辑的正文位置');
     const instruction = String(p.instruction || '').trim();
@@ -268,6 +277,7 @@ function register(ipcMain, getDeps) {
     if (!Array.isArray(changes) || !changes.length || changes.length > 40 ||
         new Set(changes.map(change => JSON.stringify(change?.path))).size !== changes.length)
       throw new Error('修改清单无效或含重复位置');
+    if(!turnPolicy.matchesLesson(p.instruction,p.lessonNumber))throw Error("当前课次不在允许修改范围内。");
     agreement.checkOffer(p,changes);
     const editing=turnPolicy.resolveEdit(p.instruction);
     if(turnPolicy.segment.scoped(editing)&&(changes.length!==1||p.changes!==undefined))throw Error('只能修改选中的一处段落。');

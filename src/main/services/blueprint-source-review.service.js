@@ -62,7 +62,12 @@ function reviewedLesson(art, session) {
     const choice = overrides.find(r => r.pointKey === pointKey(point));
     return choice ? {...point,source:choice.source,...(choice.materialName ? {sourceName:choice.materialName} : {})} : point;
   });
-  return {...basis,points};
+  // A source override replaces a citation only. Keep the teacher's latest
+  // lesson-level edits, including historical rows saved outside teachingPlan.
+  const row=art.content.schedule?.find(r=>Number(r.session)===Number(session));
+  const overridesByRow=Object.fromEntries(['goal','keyPoints','difficulties']
+    .filter(k=>typeof row?.[k]==='string'&&row[k].trim()).map(k=>[k,row[k].trim()]));
+  return {...basis,...overridesByRow,points};
 }
 
 function readVerifiedLesson(art, materials, session, index = indexMaterials(materials)) {

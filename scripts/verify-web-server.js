@@ -55,8 +55,15 @@ async function verifyWorkbenchInBrowser() {
   const { findChromium } = require('../src/server/browser-shim');
   const browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox'] });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({viewport:{width:1440,height:900}});
     const errors = [];
+    const capture=async name=>{
+      if (!process.env.YUKE_VERIFY_SCREEN_DIR) return;
+      const folder=process.env.YUKE_VERIFY_SCREEN_DIR;
+      fs.mkdirSync(folder,{recursive:true});
+      await page.screenshot({path:path.join(folder,name+'.png')});
+      ok((await page.title()).includes('驭课 Harness 课研 2.0'),'产品标题 '+name);
+    };
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(`${BASE}/login.html`, { waitUntil: 'domcontentloaded' });
     async function checkBrand(selector) {
@@ -69,7 +76,8 @@ async function verifyWorkbenchInBrowser() {
       });
       ok(intact, '品牌横标已加载且保留原始比例 ' + selector);
     }
-    await checkBrand('h1 img[alt="驭课 Harness 整课开发系统"]');
+    await checkBrand('h1 img[alt="驭课 Harness 课研 2.0"]');
+    await capture('login');
     await page.locator('#code').fill('YK-VERIFY-A');
     await page.locator('#go').click();
     // Single tenant sessions can restore the last opened course at login.
@@ -79,6 +87,7 @@ async function verifyWorkbenchInBrowser() {
       await course.or(back).first().waitFor({ state: 'visible', timeout: 18000 });
       if (await back.isVisible()) await back.click();
       await checkBrand('.yk-home-top .yk-brand-lockup');
+      await capture('home');
       await course.click();
       await checkBrand('.v2-brand .yk-brand-lockup');
     } catch (error) {
@@ -86,6 +95,30 @@ async function verifyWorkbenchInBrowser() {
     }
     await page.getByRole('button', { name: '课次制作', exact: true }).or(page.getByTestId('wb-tab-lesson')).first().click();
     await page.getByText('教学设计 · 按节课', { exact: true }).waitFor({ state: 'visible' });
+    await capture('lesson');
+    if(process.env.YUKE_VERIFY_SCREEN_DIR){
+      await page.setViewportSize({width:390,height:844});
+      await page.reload({waitUntil:'domcontentloaded'});
+      await page.locator('.yk-brand-lockup').first().waitFor();
+      await page.getByText('正在加载课程资料与确认状态…',{exact:true}).waitFor({state:'hidden'});
+      await page.getByRole('button',{name:'课次制作',exact:true}).or(page.getByTestId('wb-tab-lesson')).first().waitFor({state:'visible'});
+      await page.getByTestId('wb-title').waitFor({state:'visible'});
+      const bar=await page.locator('.wb-bar').boundingBox();
+      const title=await page.getByTestId('wb-title').boundingBox();
+      const area=await page.locator('.wb-work').boundingBox();
+      const sizes=await page.getByText('教学设计 · 按节课',{exact:true}).evaluate(el=>{
+        const chain=[];
+        for(let n=el;n&&!n.matches('.wb-work');n=n.parentElement){
+          const {x,width}=n.getBoundingClientRect();
+          chain.push([n.className,x,width,getComputedStyle(n).minWidth,getComputedStyle(n).display]);
+        }
+        return chain;
+      });
+      console.log('Geometry',JSON.stringify(sizes));
+      await capture('mobile-reopen');
+      if(sizes.some(([,x,width])=>x+width>391)||!bar||!title||!area||bar.y+bar.height>title.y+1||area.width<350||area.x+area.width>391)
+        throw Error('Mobile toolbar overlaps title or lesson is clipped '+JSON.stringify({bar,title,area}));
+    }
     if (errors.length) throw new Error(errors.join(' | '));
     ok(true, 'Chromium 登录、打开已有课程并进入课次制作，正文可见且无未捕获异常');
   } finally {
@@ -405,7 +438,7 @@ async function main() {
     ok(/Promise\.race\(\[fetchUsageSummary\(notebookId\), new Promise\(\(r\) => setTimeout\(\(\) => r\(null\), 3000\)\)\]\)/.test(fs.readFileSync(path.join(ROOT, 'src/renderer/src/v2/BatchLessonPanel.jsx'), 'utf8')), '批量开始最多等用量基线 3 秒，等不到照跑（不再卡在起跑线）');
     ok(!!(sj.byStage && sj.byStage['进度表'] && sj.byStage['进度表'].tokensIn === 100), 'channel → 环节归因正确（v2:generateSchedule → 进度表）');
     ok(!!(sj.quota && sj.quota.quota === 100), '汇总带配额（账单条"余额"数据源）');
-    // 管理员不限额（老师拍板：YK-BAGGIO 用量照记、额度不拦）
+    // 管理员不限额（管理员用量照记、额度不拦）
     const meAdm = await req('GET', '/api/me', { cookie: cAdm });
     ok(!!(meAdm.json && meAdm.json.quota && meAdm.json.quota.unlimited === true && meAdm.json.quota.remaining === null), '管理员 /api/me 显示不限额（quota.unlimited）');
     const srv = fs.readFileSync(path.join(ROOT, 'src/server/server.js'), 'utf8') + fs.readFileSync(path.join(ROOT, 'src/server/boot.js'), 'utf8');   // 批 2：钩子段抽到 boot.js

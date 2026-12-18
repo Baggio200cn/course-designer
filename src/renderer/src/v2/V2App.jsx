@@ -621,7 +621,7 @@ function ykProgress(nb) {
 }
 
 function YkLogo({ light = false }) {
-  return <img className="yk-brand-lockup" src={'./brand/yuke-harness' + (light ? '-white' : '') + '.png'} alt="驭课 Harness 整课开发系统" />;
+  return <img className="yk-brand-lockup" src={'./brand/research20' + (light ? '-white' : '') + '.svg'} alt="驭课 Harness 课研 2.0" />;
 }
 
 // 定位介绍只展示一次；日常进入直接开始工作，减少动态效果时跳过。
@@ -632,7 +632,7 @@ function shouldShowIntroduction() {
   try { return !window.matchMedia('(prefers-reduced-motion: reduce)').matches && !localStorage.getItem('yk:asset-introduction-seen'); }
   catch (_) { return false; }
 }
-if (typeof document !== 'undefined') document.title = `驭课 Harness · 整课开发系统 ${YK_APP_VER}`;
+if (typeof document !== 'undefined') document.title = `驭课 Harness 课研 2.0 ${YK_APP_VER}`;
 function Splash({ onDone }) {
   const [leaving, setLeaving] = React.useState(false);
   React.useEffect(() => {

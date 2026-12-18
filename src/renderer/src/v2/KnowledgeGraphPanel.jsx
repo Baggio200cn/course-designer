@@ -96,8 +96,8 @@ export default function KnowledgeGraphPanel({ api, notebookId, busy }) {
   return (
     <div className="v2-panel" style={{ border: '1px solid #A5B4FC', background: '#F5F3FF' }}>
       <div className="v2-panel-head">
-        <h3>🧩 知识点清单 · 知识图谱（系统提议 · 老师过目）</h3>
-        <span className="v2-hint">知识点 = 一道题能单独考的最小单位，从已确认的教学设计里抽（不重跑设计）。确认后注入后续所有环节；覆盖矩阵告诉您哪条没讲到/没考到。</span>
+        <h3>知识点清单与知识图谱</h3>
+        <span className="v2-hint">从已确认的教学设计提取知识点。请核对哪些内容已讲解、已考查。实操能力还需核对独立操作记录或作品。</span>
       </div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
         <button className="v2-btn v2-btn-primary" onClick={build} disabled={busy || Boolean(working) || !notebookId}>{graph ? '重新提议（保留已接受/已删）' : '① 提议知识点'}</button>

@@ -184,7 +184,7 @@ export default function LessonWorkbench({
         </section>
       </ReadingSplit>
 
-      {(!micro || inspectJobs) && <TaskConsole jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
+      {(!micro || inspectJobs) && <TaskConsole defaultOpen={!globalThis.matchMedia?.('(max-width:700px)').matches} jobs={jobs} issues={issues} onOpen={onOpenIssue} onCancel={onCancelJob} />}
       {reviewOpen && courseReview && <CourseReviewOverview {...courseReview} initialView={reviewOpen} onClose={() => setReviewOpen(null)} onOpen={item => { setReviewOpen(null); if (item.assist) setAssistantTarget({ ...item, notebookId: courseReview.notebookId }); else setAssistantTarget(null); onOpenIssue?.(item); }} />}
       {canOpenStudio && unitStudio && <StageUnitStudio key={revisionReview.notebookId+'-'+product} stage={product} api={revisionReview.api}
         notebookId={revisionReview.notebookId} initialLesson={lesson} sampleLesson={reviewSampleLesson} onChanged={revisionReview.onSaved} onClose={()=>setUnitStudio(false)}/>}

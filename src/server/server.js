@@ -290,6 +290,11 @@ window.__yukeJobPill=(function(){
 })();
 // 2026-09-11 学校管理员入口：本账号是学校管理员 → 左下角「🏫 学校管理」（新标签打开 /school）
 try{fetch(BASE+'/api/me',{credentials:'include'}).then(function(r){return r.json()}).then(function(me){
+  if(me&&me.publishRoom){
+    var link=document.createElement('a');link.href=BASE+'/learning';link.textContent='学习任务与复测';
+    link.style.cssText='position:fixed;left:14px;bottom:54px;z-index:9999;background:#066c66;color:white;padding:6px 12px;border-radius:8px;font:14px system-ui;text-decoration:none';
+    document.body.appendChild(link);
+  }
   if(!me||!me.school||me.school.role!=='school_admin')return;
   var a=document.createElement('a');a.href=BASE+'/school';a.target='_blank';a.rel='noopener';a.textContent='🏫 学校管理';
   a.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99999;background:#1f2937;color:#e5e7eb;padding:6px 12px;border-radius:16px;font:13px system-ui;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92';
@@ -306,18 +311,18 @@ window.__YUKE_WEB__={base:BASE,version:${JSON.stringify(require(path.join(ROOT, 
 })();`;
 }
 
-const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 Harness · 登录</title>
+const LOGIN_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 Harness 课研 2.0 · 登录</title>
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#FAF8F2;font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#161616}
 .card{box-sizing:border-box;background:#fff;border:1.5px solid #1A1A1A;border-radius:14px;padding:28px 30px;width:min(420px,92vw);box-shadow:6px 6px 0 #161616}h1{font-size:22px;margin:0 0 6px}p{color:#6B655B;font-size:13px;margin:0 0 16px}
 input{width:100%;box-sizing:border-box;font-size:16px;padding:10px 12px;border:1.5px solid #161616;border-radius:8px;margin-bottom:12px;font-family:ui-monospace,monospace;letter-spacing:.08em}
 button{width:100%;font-size:16px;padding:11px;border:0;border-radius:999px;background:#2563EB;color:#fff;cursor:pointer;font-weight:700}.err{color:#C05B4D;font-size:13px;min-height:18px;margin-top:8px}
-small{display:block;margin-top:14px;color:#6B655B;font-size:12px}</style></head><body><div class="card"><h1><img src="./brand/yuke-harness.png" alt="驭课 Harness 整课开发系统" style="display:block;width:min(100%,290px);height:auto;margin-bottom:12px"></h1><p>职业院校课程开发工作流 · 输入邀请码进入</p>
+small{display:block;margin-top:14px;color:#6B655B;font-size:12px}</style></head><body><div class="card"><h1><img src="./brand/research20.svg" alt="驭课 Harness 课研 2.0" style="display:block;width:min(100%,290px);height:auto;margin-bottom:12px"></h1><p>从真实任务出发，设计课程与评价。输入邀请码进入</p>
 <input id="code" placeholder="邀请码，如 YK-3F9A1C" autocomplete="off"><button id="go">进入</button><div class="err" id="err"></div><small>每个邀请码含试用额度（默认 ¥100 AI 用量）；用完可在右上角「API 配置」填写自己的火山方舟 Key 继续。</small><small>为保障账号安全与排查故障，系统会记录登录 IP 与浏览器类型，保留 90 天，仅平台管理员可见，不用于其他用途。</small></div><div style="position:fixed;bottom:0;left:0;right:0;z-index:9999;text-align:center;padding:6px 0;font-size:12px;color:#9a938a"><a href="https://beian.miit.gov.cn/" target="_blank" rel="nofollow noopener" style="color:#9a938a;text-decoration:none">吉ICP备2025028127号-2</a></div>
 <script>var BASE=${JSON.stringify(BASE)};function go(){var c=document.getElementById('code').value.trim();if(!c)return;fetch(BASE+'/api/login',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:c})}).then(function(r){return r.json()}).then(function(j){if(j.ok){var u=new URLSearchParams(location.search).get('next');location.href=u||(BASE+'/');}else{document.getElementById('err').textContent=j.error||'邀请码无效';}}).catch(function(){document.getElementById('err').textContent='网络错误';});}
 document.getElementById('go').onclick=go;document.getElementById('code').addEventListener('keydown',function(e){if(e.key==='Enter')go();});</script></body></html>`;
 
 // 2026-09-11 学校管理员自助页（服务端直出，不进前端打包）：额度概览 / 老师账号（开号、停用）/ 扣费明细 / 下载报表
-const SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 · 学校管理</title>
+const SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 Harness 课研 2.0 · 学校管理</title>
 <style>
 :root{--bg:#F5F0E8;--ink:#161616;--mut:#6B655B;--acc:#E4622A;--ok:#2F7D4F;--line:#DDD5C7;--card:#FFFFFF;--soft:#F3EEE5}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 "PingFang SC","Microsoft YaHei",sans-serif}
@@ -344,7 +349,7 @@ textarea,select{font:inherit;border:1.5px solid var(--ink);border-radius:8px;pad
 .rules{color:var(--mut);font-size:13px;margin:0;padding-left:18px;max-width:72ch}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body><div class="wrap">
-<header><div><img src="./brand/yuke-harness.png" alt="驭课 Harness 整课开发系统" style="display:block;width:min(100%,170px);height:auto;margin-bottom:12px"><h1 id="nm">学校管理</h1><div class="sub" id="meta">加载中…</div></div><div><a class="btn" id="dl">⬇ 下载用量报表</a> <a class="btn" href="${BASE}/">返回驭课</a></div></header>
+<header><div><img src="./brand/research20.svg" alt="驭课 Harness 课研 2.0" style="display:block;width:min(100%,170px);height:auto;margin-bottom:12px"><h1 id="nm">学校管理</h1><div class="sub" id="meta">加载中…</div></div><div><a class="btn" id="dl">⬇ 下载用量报表</a> <a class="btn" href="${BASE}/">返回驭课</a></div></header>
 <div class="tiles" id="tiles"></div>
 <section><h2>老师账号<span class="sp"></span><span class="sub" id="acctCount"></span></h2>
 <div class="tbl"><table><thead><tr><th>老师</th><th>邀请码（登录用）</th><th>状态</th><th>本期已用</th><th>做过的节数</th><th>产物确认率</th><th>最近使用</th><th></th></tr></thead><tbody id="accts"></tbody></table></div>
@@ -402,7 +407,7 @@ document.getElementById('add').addEventListener('click',function(){var btn=this;
 document.getElementById('dl').href=BASE+'/api/school/report.csv';
 all();
 </script></body></html>`;
-const NOT_SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 · 学校管理</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F0E8;font:15px/1.7 'PingFang SC','Microsoft YaHei',sans-serif;color:#161616"><div style="background:#fff;border:1.5px solid #161616;border-radius:14px;padding:26px 30px;max-width:440px"><h1 style="font-size:20px;margin:0 0 8px">这个页面只对学校管理员开放</h1><p style="margin:0 0 14px;color:#6B655B">当前登录的是老师账号。需要开新账号、查看全校用量，请联系本校的驭课管理员。</p><a href="${BASE}/" style="color:#E4622A">返回驭课</a></div></body></html>`;
+const NOT_SCHOOL_HTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="./brand/yuke-symbol.png" type="image/png"><title>驭课 Harness 课研 2.0 · 学校管理</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F5F0E8;font:15px/1.7 'PingFang SC','Microsoft YaHei',sans-serif;color:#161616"><div style="background:#fff;border:1.5px solid #161616;border-radius:14px;padding:26px 30px;max-width:440px"><h1 style="font-size:20px;margin:0 0 8px">这个页面只对学校管理员开放</h1><p style="margin:0 0 14px;color:#6B655B">当前登录的是老师账号。需要开新账号、查看全校用量，请联系本校的驭课管理员。</p><a href="${BASE}/" style="color:#E4622A">返回驭课</a></div></body></html>`;
 
 // ── 3) 路由 ────────────────────────────────────────────────────────────────
 async function handle(req, res) {
@@ -418,12 +423,16 @@ async function handle(req, res) {
     if (!inv) { access.record({ kind: 'login_failed', ip: access.clientIp(req), ua: req.headers['user-agent'], code: String(body.code || '').slice(0, 24) }); json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
     const userId = ctx.accountIdOf(inv.code, inv);   // 批 5：码挂在哪个账号，就落到哪个租户（老码 = 自己）
     access.record({ kind: 'login', tenant: userId, code: inv.code, ip: access.clientIp(req), ua: req.headers['user-agent'] });
-    const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
+    const token = ctx.sign({ userId, ...(inv.roomOnly===true?{roomOnly:true}:{}), name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
     json(res, 200, { ok: true, userId, name: inv.name || '' }, { 'Set-Cookie': `yuke_session=${encodeURIComponent(token)}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}` });
     return;
   }
   if (p === '/api/logout') { json(res, 200, { ok: true }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; }
-  if (p === '/login.html') { send(res, 200, LOGIN_HTML, { 'Content-Type': 'text/html; charset=utf-8' }); return; }
+  if (p === '/login.html') { send(res, 200, LOGIN_HTML, { 'Cache-Control':'no-store', 'Content-Type': 'text/html; charset=utf-8' }); return; }
+  if(sess&&(sess.roomOnly||process.env.YUKE_ROOM_FILE&&ctx.findInvite(sess.code)?.roomOnly===true)&&p!=='/learning'&&p!=='/api/learning-room'){
+    if(p==='/'||p==='/index.html'){res.writeHead(302,{Location:BASE+'/learning'});res.end();return;}
+    return json(res,403,{error:'当前账号仅用于学习与评价'});
+  }
   // 2026-08-26 任务④：使用安装手册——公开访问（免登录），服务 repo 的 dist/anzhuang/
   //   公网地址 https://115.190.155.2/yuke/anzhuang/（.md 纯文本版与 img/ 截图同目录）
   if (p === '/anzhuang' || p.startsWith('/anzhuang/')) {
@@ -470,6 +479,25 @@ async function handle(req, res) {
     return;
   }
 
+  if(process.env.YUKE_ROOM_FILE&&(p==='/learning'||p==='/api/learning-room')){
+    const headers={'Cache-Control':'no-store','X-Frame-Options':'DENY'};
+    const invite=sess?.code&&ctx.findInvite(sess.code);
+    if(!invite||ctx.accountIdOf(sess.code,invite)!==sess.userId){
+      if(p==='/learning'){res.writeHead(302,{Location:BASE+'/login.html?next='+encodeURIComponent(BASE+p)});res.end();return;}
+      return json(res,401,{error:'登录失效'},headers);
+    }
+    try{
+      const rooms=require('./learning-room');
+      const binding=rooms.room(sess.userId);
+      if((binding.role!=='publisher')!==Boolean(invite.roomOnly)||Boolean(sess.roomOnly)!==Boolean(invite.roomOnly))throw Error('DENIED');
+      if(p==='/learning'&&req.method==='GET')return send(res,200,require('./learning-room-page'),{...headers,'Content-Type':'text/html;charset=utf-8'});
+      if(p!=='/api/learning-room'||req.method!=='POST'||req.headers['x-yuke-room']!=='1'||
+         req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw Error('DENIED');
+      const command=JSON.parse((await readBody(req,65536)).toString('utf8'));
+      const result=await ctx.runAs({userId:sess.userId,code:sess.code},()=>rooms.dispatch(sess.userId,command));
+      return json(res,200,result,headers);
+    }catch{return json(res,403,{error:'任务或权限已变化'},headers);}
+  }
   // 以下需要登录
   if ((p === '/school' || p === '/admin') && !sess) { res.writeHead(302, { Location: `${BASE}/login.html?next=${encodeURIComponent(BASE + p)}` }); res.end(); return; }
   if (p.startsWith('/api/') || p === '/files' || p === '/report-live' || p === '/school' || p === '/admin') {   // F28：在线可编辑报告页同属登录区；2026-09-11 学校管理页同属
@@ -480,7 +508,11 @@ async function handle(req, res) {
     if (p === '/api/me') {
       const ci = sess.code ? credit.codeInfo(sess.code) : null;
       const quota = await quotaViewAsync(sess.userId);
-      await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota, school: ci ? { id: ci.schoolId, role: ci.role } : null }));
+      let publishRoom=false;
+      if(process.env.YUKE_ROOM_FILE&&ctx.findInvite(sess.code)){
+        try{publishRoom=require('./learning-room').room(sess.userId).role==='publisher';}catch{}
+      }
+      await ctx.runAs(userCtx, async () => json(res, 200, { ...(publishRoom?{publishRoom}:{}), userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota, school: ci ? { id: ci.schoolId, role: ci.role } : null }));
       return;
     }
     // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────
