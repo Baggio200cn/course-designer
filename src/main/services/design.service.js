@@ -164,8 +164,8 @@ function normalizeDesign(parsed, ctx = {}) {
   const objectives = safe.teachingObjectives || {};
   const teachingObjectives = {
     knowledge: arr(objectives.knowledge, 4),
-    skill: arr(objectives.skill, 4),
-    emotion: arr(objectives.emotion, 4),
+    skill: arr(objectives.skill ?? objectives.skills, 4),
+    emotion: arr(objectives.emotion ?? objectives.literacy, 4),
   };
 
   // 重点难点

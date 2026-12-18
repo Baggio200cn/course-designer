@@ -11,7 +11,7 @@ function readObjectives(d) {
   const src = t || o || {};
   return {
     knowledge: (src.knowledge || []).join('；'),
-    skill: (src.skill || []).join('；'),
+    skill: (src.skill || src.skills || []).join('；'),
     emotion: (src.emotion || src.literacy || []).join('；'),
   };
 }
@@ -63,6 +63,16 @@ export default function BlueprintLessonCard({ api, notebookId, row, design, prob
   const ready = design?.confirmed && ['confirmed','exported'].includes(design.status) && !design.dirty;
   useEffect(() => { setDraft(base); }, [base]);
   useEffect(() => { onEditing?.(dirty || saving); return () => onEditing?.(false); }, [dirty, saving, onEditing]);
+  const download = async () => {
+    if (!ready || dirty || saving || busy) return;
+    setSaving(true);
+    try {
+      const r = await api.exportDesignWordV2({notebookId,artifactId:design.id,lessonNumber:ln,requireConfirmed:true,
+        expectedContent:design.content,expectedUpdatedAt:design.updatedAt});
+      setTip(r?.cancelled ? '' : r?.success ? '已导出本节确认稿' : r?.error || '下载失败');
+    } catch(e) { setTip(e.message); }
+    finally { setSaving(false); }
+  };
   const save = async confirm => {
     if (!design || saving || busy) return;
     setSaving(true);
@@ -124,6 +134,7 @@ export default function BlueprintLessonCard({ api, notebookId, row, design, prob
             {dirty && <button type="button" className="wb-btn sm" onClick={() => setDraft(base)}>撤销修改</button>}
             {dirty && <button type="button" className="wb-btn sm" onClick={() => save(false)}>保存草稿</button>}
             {(!ready || dirty) && <button type="button" className="wb-btn primary" onClick={() => save(true)}>确认本节教学设计</button>}
+            {ready && !dirty && api.exportDesignWordV2 && <button className="wb-btn sm" type="button" disabled={saving || busy} onClick={download}>下载本节教学设计</button>}
             {ready && !dirty && <button type="button" className="wb-btn primary" onClick={() => onContinue(ln)} data-testid={`flow-bp-continue-${ln}`}>进入第 {ln} 节配套材料</button>}
           </div>
         </fieldset>

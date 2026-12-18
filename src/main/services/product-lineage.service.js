@@ -109,8 +109,13 @@ function currentRef(artifacts, ref) {
   return artifacts.filter(a => a.type === ref.type && a.status !== 'deleted'
     && getArtifactLessonNumber(a) === ref.lessonNumber).sort((a, b) => Number(b.id) - Number(a.id))[0];
 }
-function projectedInput(artifact, part) {
+function projectedInput(artifact, part, notebook) {
   if (part.kind === 'blueprint-lesson') {
+    if (notebook && artifact.metadata?.lessonSourceReviews) {
+      try {
+        return require('./teaching-plan-contract.service').readLessonBlueprint([artifact],notebook.courseMaterials || [],part.lessonNumber).lesson;
+      } catch { return null; } // A removed or rejected source requires review.
+    }
     return require('./teaching-plan-contract.service').basisForLesson(artifact.content?.teachingPlan, part.lessonNumber);
   }
   if (part.kind === 'design-context') {
@@ -185,7 +190,7 @@ function audit({ tenant, notebook, artifact, artifacts, stage, lessonNumber }) {
     for (const ref of receipt.references) {
       if (!ref.lessonNumber && !isCourseReference(ref)) continue;
       const current = currentRef(artifacts, ref);
-      if (!current || Number(current.id) !== ref.id || hash(projectedInput(current, ref.part)) !== ref.inputHash) {
+      if (!current || Number(current.id) !== ref.id || hash(projectedInput(current, ref.part, notebook)) !== ref.inputHash) {
         reasons.push({ kind: 'artifact', artifactId: ref.id, lessonNumber: ref.lessonNumber, type: ref.type, part: ref.part.kind });
       }
     }

@@ -33,7 +33,7 @@ export async function loadBlueprint(api, notebookId) {
   return { rows, designs, schedule: sch, editVersion: sch?.metadata?.lessonEditPending ? editVersion : null, version: editVersion };
 }
 
-export default function BlueprintView({ api, flow, screen, navigate, act, busy, onGoRefs, onGoSchedule, onViewConfirmed, referenceRevision }) {
+export default function BlueprintView({ onRefresh, api, flow, screen, navigate, act, busy, onGoRefs, onGoSchedule, onViewConfirmed, referenceRevision }) {
   const notebookId = flow.notebookId;
   const [data, setData] = useState({ rows: [], designs: new Map(), loaded: false });
   const [check, setCheck] = useState(null);
@@ -141,7 +141,8 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
             <span>{ready ? '设计已确认' : item ? '设计待确认' : '教学设计尚未生成'}</span>
             <button type="button" className="wb-btn sm" aria-pressed={active===ln} disabled={editing && active!==ln}
               onClick={() => setActiveLesson(ln)}>查看第 {ln} 节教学设计</button>
-            {problems.has(ln) && <><span role="status">{problems.get(ln)}</span>
+            {data.schedule?.content?.teachingPlan && <LessonSourceReview key={data.schedule.id+':'+ln} api={api} notebookId={notebookId} artifactId={data.schedule.id} session={ln} onSaved={async()=>{ await reload(); await onRefresh?.(); }} busy={busy || running || editing} />}
+            {!ready && problems.has(ln) && <><span role="status">{problems.get(ln)}</span>
               <button type="button" className="wb-btn sm" disabled={busy || running || editing} onClick={() => generate([ln])}>重新生成本节</button></>}
           </div>;
         })}
@@ -151,7 +152,7 @@ export default function BlueprintView({ api, flow, screen, navigate, act, busy, 
         disabled={busy||running||editing||!!data.editVersion} generate={generate}/>}
       {currentRow && design && <RevisionReview key={`${notebookId}:${active}`} embedded api={api} notebookId={notebookId}
         stage="design" lessonNumber={active} refreshToken={`${flow.rev}:${design?.updatedAt || design?.id || ''}`} disabled={busy || running || editing || !design} onSaved={reload}>
-        <BlueprintLessonCard api={api} notebookId={notebookId} row={currentRow} design={design} problem={problems.get(active)}
+        <BlueprintLessonCard api={api} notebookId={notebookId} row={currentRow} design={design} problem={isConfirmed(design) && !design.dirty ? undefined : problems.get(active)}
           busy={busy || running} onEditing={setEditing} onContinue={startLesson} onSaved={reload} />
       </RevisionReview>}
     </section>

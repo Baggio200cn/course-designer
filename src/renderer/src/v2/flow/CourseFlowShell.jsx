@@ -144,7 +144,7 @@ export default function CourseFlowShell({ api, entry, workbench }) {
       {(screen === screenOf(flow) || screenOf(flow) === 'stopped') && <RequiredAction flow={flow} onGoRefs={goRefs} onGoSchedule={goSchedule} act={act} busy={busy} />}
       <div className="flow-body" key={screen}>
         {screen === 'intake' ? <IntakeWizard api={api} flow={flow} act={act} busy={busy} workbench={workbench} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
-        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView screen={screen} navigate={navigate} onViewConfirmed={workbench?.viewConfirmedBlueprint} referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
+        {(screen === 'blueprint' || screen === 'design') ? <BlueprintView onRefresh={cf.refresh} screen={screen} navigate={navigate} onViewConfirmed={workbench?.viewConfirmedBlueprint} referenceRevision={workbench?.referenceRevision} api={api} flow={flow} act={act} busy={busy} onGoRefs={goRefs} onGoSchedule={goSchedule} /> : null}
         {screen === 'sample' ? <SampleReview api={api} flow={flow} estimate={cf.estimate} act={act} busy={busy} workbench={workbench} sampleEdits={cf.sampleEdits} onRefresh={cf.refresh} /> : null}
         {screen === 'acceptance' || correction ? <AcceptanceBoard key={flow.notebookId} api={api} flow={flow} act={act} busy={busy} onDrill={drill} correction={correction} onCorrection={setOpenCorrection} /> : null}
         {screen === 'stopped' ? (

@@ -290,6 +290,11 @@ window.__yukeJobPill=(function(){
 })();
 // 2026-09-11 学校管理员入口：本账号是学校管理员 → 左下角「🏫 学校管理」（新标签打开 /school）
 try{fetch(BASE+'/api/me',{credentials:'include'}).then(function(r){return r.json()}).then(function(me){
+  if(me&&me.publishRoom){
+    var link=document.createElement('a');link.href=BASE+'/learning';link.textContent='学习任务与复测';
+    link.style.cssText='position:fixed;left:14px;bottom:54px;z-index:9999;background:#066c66;color:white;padding:6px 12px;border-radius:8px;font:14px system-ui;text-decoration:none';
+    document.body.appendChild(link);
+  }
   if(!me||!me.school||me.school.role!=='school_admin')return;
   var a=document.createElement('a');a.href=BASE+'/school';a.target='_blank';a.rel='noopener';a.textContent='🏫 学校管理';
   a.style.cssText='position:fixed;left:14px;bottom:14px;z-index:99999;background:#1f2937;color:#e5e7eb;padding:6px 12px;border-radius:16px;font:13px system-ui;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.35);opacity:.92';
@@ -418,12 +423,16 @@ async function handle(req, res) {
     if (!inv) { access.record({ kind: 'login_failed', ip: access.clientIp(req), ua: req.headers['user-agent'], code: String(body.code || '').slice(0, 24) }); json(res, 200, { ok: false, error: '邀请码无效或已停用' }); return; }
     const userId = ctx.accountIdOf(inv.code, inv);   // 批 5：码挂在哪个账号，就落到哪个租户（老码 = 自己）
     access.record({ kind: 'login', tenant: userId, code: inv.code, ip: access.clientIp(req), ua: req.headers['user-agent'] });
-    const token = ctx.sign({ userId, name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
+    const token = ctx.sign({ userId, ...(inv.roomOnly===true?{roomOnly:true}:{}), name: inv.name || '', quotaCNY: inv.quotaCNY, code: inv.code, at: Date.now() });
     json(res, 200, { ok: true, userId, name: inv.name || '' }, { 'Set-Cookie': `yuke_session=${encodeURIComponent(token)}; Path=${BASE}; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}` });
     return;
   }
   if (p === '/api/logout') { json(res, 200, { ok: true }, { 'Set-Cookie': `yuke_session=; Path=${BASE}; Max-Age=0` }); return; }
   if (p === '/login.html') { send(res, 200, LOGIN_HTML, { 'Cache-Control':'no-store', 'Content-Type': 'text/html; charset=utf-8' }); return; }
+  if(sess&&(sess.roomOnly||process.env.YUKE_ROOM_FILE&&ctx.findInvite(sess.code)?.roomOnly===true)&&p!=='/learning'&&p!=='/api/learning-room'){
+    if(p==='/'||p==='/index.html'){res.writeHead(302,{Location:BASE+'/learning'});res.end();return;}
+    return json(res,403,{error:'当前账号仅用于学习与评价'});
+  }
   // 2026-08-26 任务④：使用安装手册——公开访问（免登录），服务 repo 的 dist/anzhuang/
   //   公网地址 https://115.190.155.2/yuke/anzhuang/（.md 纯文本版与 img/ 截图同目录）
   if (p === '/anzhuang' || p.startsWith('/anzhuang/')) {
@@ -470,6 +479,25 @@ async function handle(req, res) {
     return;
   }
 
+  if(process.env.YUKE_ROOM_FILE&&(p==='/learning'||p==='/api/learning-room')){
+    const headers={'Cache-Control':'no-store','X-Frame-Options':'DENY'};
+    const invite=sess?.code&&ctx.findInvite(sess.code);
+    if(!invite||ctx.accountIdOf(sess.code,invite)!==sess.userId){
+      if(p==='/learning'){res.writeHead(302,{Location:BASE+'/login.html?next='+encodeURIComponent(BASE+p)});res.end();return;}
+      return json(res,401,{error:'登录失效'},headers);
+    }
+    try{
+      const rooms=require('./learning-room');
+      const binding=rooms.room(sess.userId);
+      if((binding.role!=='publisher')!==Boolean(invite.roomOnly)||Boolean(sess.roomOnly)!==Boolean(invite.roomOnly))throw Error('DENIED');
+      if(p==='/learning'&&req.method==='GET')return send(res,200,require('./learning-room-page'),{...headers,'Content-Type':'text/html;charset=utf-8'});
+      if(p!=='/api/learning-room'||req.method!=='POST'||req.headers['x-yuke-room']!=='1'||
+         req.headers['sec-fetch-site']&&req.headers['sec-fetch-site']!=='same-origin')throw Error('DENIED');
+      const command=JSON.parse((await readBody(req,65536)).toString('utf8'));
+      const result=await ctx.runAs({userId:sess.userId,code:sess.code},()=>rooms.dispatch(sess.userId,command));
+      return json(res,200,result,headers);
+    }catch{return json(res,403,{error:'任务或权限已变化'},headers);}
+  }
   // 以下需要登录
   if ((p === '/school' || p === '/admin') && !sess) { res.writeHead(302, { Location: `${BASE}/login.html?next=${encodeURIComponent(BASE + p)}` }); res.end(); return; }
   if (p.startsWith('/api/') || p === '/files' || p === '/report-live' || p === '/school' || p === '/admin') {   // F28：在线可编辑报告页同属登录区；2026-09-11 学校管理页同属
@@ -480,7 +508,11 @@ async function handle(req, res) {
     if (p === '/api/me') {
       const ci = sess.code ? credit.codeInfo(sess.code) : null;
       const quota = await quotaViewAsync(sess.userId);
-      await ctx.runAs(userCtx, async () => json(res, 200, { userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota, school: ci ? { id: ci.schoolId, role: ci.role } : null }));
+      let publishRoom=false;
+      if(process.env.YUKE_ROOM_FILE&&ctx.findInvite(sess.code)){
+        try{publishRoom=require('./learning-room').room(sess.userId).role==='publisher';}catch{}
+      }
+      await ctx.runAs(userCtx, async () => json(res, 200, { ...(publishRoom?{publishRoom}:{}), userId: sess.userId, name: sess.name, code: sess.code || null, codes: ctx.invitesOfAccount(sess.userId).map((v) => ({ code: v.code, name: v.name, quotaCNY: v.quotaCNY })), quota, school: ci ? { id: ci.schoolId, role: ci.role } : null }));
       return;
     }
     // ── 批 2 · 任务台：按单号看 / 列表 / 取消（全部按租户隔离）────────────────

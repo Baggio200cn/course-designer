@@ -171,7 +171,8 @@ async function exportDesignWord({ courseName, design, outputPath, infographicPat
   }
 
   // ── ② 教学目标 ─────────────────────────────────────
-  const obj = design.teachingObjectives || {};
+  const goals = design.teachingObjectives || design.objective || {};
+  const obj = {...goals, skill: goals.skill ?? goals.skills, emotion: goals.emotion ?? goals.literacy};
   if (arr(obj.knowledge).length || arr(obj.skill).length || arr(obj.emotion).length) {
     children.push(p('一、教学目标', FONT.sectionTitle));
     if (arr(obj.knowledge).length) {
