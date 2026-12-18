@@ -13,7 +13,7 @@ function open(file){
  PRIMARY KEY(scope,seq));`);
  function read(scope){
    const state={seq:0,facts:{},decisions:{},snapshots:[],checkpoint:null,working:[],paused:false};
-   for(const row of db.prepare('SELECT * FROM journal WHERE scope=? ORDER BY seq').iterate(scope)){
+   for(const row of require("./sqlite-rows.cjs")(db.prepare('SELECT * FROM journal WHERE scope=? ORDER BY seq'),scope)){
      const v=JSON.parse(row.data); state.seq=row.seq;
      if(row.kind==='turn'){
        for(const event of v.events||[]){

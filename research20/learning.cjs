@@ -35,7 +35,7 @@ function learning(file,now=Date.now){
    }
    function all(){
      const tasks=new Map();
-     for(const row of db.prepare('SELECT * FROM learning_events WHERE scope=? ORDER BY n').iterate(scope)){
+     for(const row of require("./sqlite-rows.cjs")(db.prepare('SELECT * FROM learning_events WHERE scope=? ORDER BY n'),scope)){
        const data=JSON.parse(row.value);
        if(row.kind==='assign')tasks.set(row.id,{...data,hints:[],history:[],reviews:new Map()});
        const t=tasks.get(row.id);
