@@ -38,4 +38,29 @@ const evidenceLabels = Object.freeze({
   none: '教学依据待补充',
 });
 
-module.exports = { evidenceKind, evidenceLabels, videoUrl, nonTextUrl };
+// Recreate both views from the same lesson snapshot. Never join by display order.
+function lessonMaps(points,activities){
+  const known=new Map(points.map(p=>[p.id,p]));
+  const links=new Map(),missing=new Set(),skills=[];
+  const taskKinds=new Set(['practice','review']);
+  activities.forEach((a,index)=>{
+    const ids=[...new Set(a.pointIds||[])];
+    for(const id of ids){
+      if(!known.has(id)){missing.add(id);continue;}
+      if(!links.has(id))links.set(id,[]);
+      links.get(id).push(index+1);
+    }
+    if(!taskKinds.has(a.kind))return;
+    const goals=ids.map(id=>known.get(id)?.objective||'目标待核');
+    const standards=[a.rubric,a.criteria,a.experiment?.acceptance].filter(Boolean);
+    const criteria=standards.filter(v=>typeof v==='string'&&v.trim());
+    skills.push({order:index+1,goals,work:a.evidence||'',criteria,
+      structured:standards.some(v=>typeof v==='object'&&Object.keys(v).length>0)});
+  });
+  const knowledge=points.map(p=>({title:p.title,required:p.disposition==='required',
+    prerequisites:(p.prerequisiteIds||[]).map(id=>known.get(id)?.title||'跨节或缺失，回整课核对'),
+    orders:links.get(p.id)||[],evaluated:activities.some(a=>taskKinds.has(a.kind)&&a.pointIds?.includes(p.id))}));
+  return {knowledge,skills,unresolved:missing.size};
+}
+
+module.exports = { lessonMaps, evidenceKind, evidenceLabels, videoUrl, nonTextUrl };

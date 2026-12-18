@@ -1,3 +1,4 @@
+import LessonMaps from './LessonMaps';
 import TeachingText from './TeachingText';
 import useTeacherUnderstanding from './useTeacherUnderstanding';
 import VisualSampleReviewPanel from './workbench/VisualSampleReviewPanel';
@@ -79,7 +80,8 @@ export function Schedule({ schedule, changes, labs=[], refresh }) {
     </details>}
     {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
       <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
-      {(plan.lessons?.[index]?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
+      {plan.lessons?.find(l=>Number(l.session)===Number(row.session)) && <LessonMaps plan={plan} session={row.session}/>}
+      {(plan.lessons?.find(l=>Number(l.session)===Number(row.session))?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
         <b>{activityNames[item.kind] || item.kind} · {item.minutes} 分钟</b>
         {(item.pointIds || []).map(id => <p key={id}>{points.get(id)?.title}</p>)}
         {item.assumption && <p><strong>教学假设</strong>　{item.assumption}</p>}

@@ -103,12 +103,20 @@ function register(ipcMain, getDeps) {
     return review.reviewStage({ stage: p.stage, artifacts, scheduleRows, notebook }).items
       .find(x => x.artifactId === artifact.id)?.findings || [];
   }
+  function confirmedMaps(artifacts,notebook,p,evidence){
+    if(evidence.state!=='ready'||!p.lessonNumber||['schedule','report'].includes(p.stage))return;
+    const binding=require('../../services/teaching-plan-contract.service').readLessonBlueprint(artifacts,notebook.courseMaterials||[],p.lessonNumber);
+    if(!binding||binding.version!==evidence.version||binding.artifact.id!==evidence.artifactId)throw Error('蓝图已变化，请刷新后核对。');
+    return {version:binding.version,session:Number(p.lessonNumber),
+      ...require('../../../shared/blueprint-evidence').lessonMaps(binding.lesson.points,binding.lesson.activities)};
+  }
   ipcMain.handle('v2:revisionRead', wrap(async ({ db }, p) => {
     const { notebook, artifacts, artifact: a } = await svc.read(db, p);
     const findings = currentFindings(p, notebook, artifacts, a);
     const evidence=readRevisionEvidence(p.stage,p.lessonNumber,notebook,artifacts);
     return { artifactId: a.id, basis:execution.basis({notebook,artifacts},p), version: svc.version(a), fields: revisionFields(p.stage, a.content), findings,
       evidence, alignment:graph.inspect(artifacts,p,evidence),
+      maps:confirmedMaps(artifacts,notebook,p,evidence),
       checked: Boolean(review.STAGE_TYPE[p.stage]), history: (a.metadata?.teacherRevisions || [])
         .filter(record => p.stage !== 'ppt' || !isPptNote(record.path || [])) };
   }));
