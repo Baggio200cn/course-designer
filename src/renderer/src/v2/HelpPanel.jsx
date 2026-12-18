@@ -129,7 +129,7 @@ export default function HelpPanel({ onClose }) {
             <button className="yk-back" onClick={onClose}>← 返回</button>
             <h3>❓ 帮助中心</h3>
           </div>
-          <span className="yk-help-ver">驭课 Harness {APP_VER}{IS_WEB ? ' · Web 版' : ''}</span>
+          <span className="yk-help-ver">驭课 Harness 课研 2.0 · {APP_VER}{IS_WEB ? ' · Web 版' : ''}</span>
         </div>
         <div className="yk-help-body">
           <nav className="yk-help-nav">
@@ -198,9 +198,9 @@ export default function HelpPanel({ onClose }) {
             )}
             {tab === 'about' && (
               <div>
-                <h4 className="yk-help-h">关于驭课整课开发系统</h4>
+                <h4 className="yk-help-h">关于驭课 Harness 课研 2.0</h4>
                 <p className="yk-help-p">
-                  驭课整课开发系统是面向职业院校教师的 AI 辅助课程开发工具：从备课素材出发，一条链路走完进度表、教学设计、课件、讲稿、测验、作业、微课、实施报告，每步产物可预览、编辑、导出。
+                  驭课 Harness 课研 2.0是面向职业院校教师的 AI 辅助课程开发工具：先说明学习者要独立完成什么、提交什么作品、怎样评价。助手会根据当前问题回答或引导。你可以随时要求只讨论、补充条件或提出修改，再核对草稿并决定是否采用。
                 </p>
                 <DocList items={[
                   ['当前版本', APP_VER + (IS_WEB ? '（Web 版）' : '（桌面版）')],

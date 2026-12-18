@@ -221,7 +221,16 @@ function Preparation({ draft, result, onAdopt, adoptExercise, confirmed, onSelec
   </>;
 }
 
-export default function TeacherConversationWorkspace({ api, notebookId, phase, materials = [], attachment, attachmentRevision, onNext, onConfirmed, taskPanel, onTask, canImprove }) {
+import ResearchBlueprint from './ResearchBlueprint';
+
+export default function TeacherConversationWorkspace(props) {
+  if (props.phase === 'blueprint' && props.researchDispatch) {
+    return <ResearchBlueprint key={props.notebookId} dispatch={props.researchDispatch} deliver={props.deliveryDispatch} />;
+  }
+  return <StandardConversation {...props} />;
+}
+
+function StandardConversation({ api, notebookId, phase, materials = [], attachment, attachmentRevision, onNext, onConfirmed, taskPanel, onTask, canImprove }) {
   const [state, setState] = useState(null);
   const [message, setMessage] = useState('');
   const screenshot = useConversationScreenshot(api);
@@ -463,6 +472,7 @@ export default function TeacherConversationWorkspace({ api, notebookId, phase, m
         <textarea aria-label="给助手的消息" value={message} maxLength={1800} {...(!busy && screenshot.dropProps)} onPaste={busy ? undefined : screenshot.paste} onChange={event => setMessage(event.target.value)}
           placeholder={editingUse?'例如：第一份用于讲解和练习，第二份只参考样式':phase === 'prep' ? '例如：面向初中，2 学时，每学时 45 分钟' : '例如：第一节给小组练习留 20 分钟'} />
         <ScreenshotAttachment screenshot={screenshot} disabled={Boolean(busy) || working} />
+        <small style={{display:"block",lineHeight:1.5}}>可以直接提问，也可以说“带我梳理”或“先别改，讨论一下”。</small>
         <div>{useReading ? <PreparationSourceReading api={api} notebookId={notebookId} panel={readingPanel} onChange={readingChanged} /> : attachment}
           <button className="v2-btn v2-btn-primary" disabled={!state || (!message.trim() && !screenshot.image) || busy || working || !phaseReady} type="submit">发送</button></div>
       </form>

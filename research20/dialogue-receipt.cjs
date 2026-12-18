@@ -1,0 +1,15 @@
+const h=require('./lab.cjs')(),db=require('./memory.cjs').open(':memory:'),{workspace}=require('./blueprint.cjs');
+let api=workspace(db,h);
+const turn=text=>api('turn',{seq:api('read').seq,text});
+turn('我否决互评，必须保留异常清单');
+for(let i=2;i<=100;i++)turn('换个话题 '+i);
+api=workspace(db,h);
+const {checkpoint,decisions}=db.session(h.principal,h.resource).read();
+const recall=turn('之前否决了什么？').reply;
+const blocked=turn('请直接起草互评方案').reply;
+turn('撤销对互评的否决');api=workspace(db,h);
+const {offer,understanding}=turn('请直接起草互评方案');
+const {receipt}=api('confirmCandidate',{id:offer.id,hash:offer.hash,accept:true});
+const last=workspace(db,h)('read').last;
+console.log(JSON.stringify({checkpoint,decisions,recall,blocked,understanding,receipt,readback:last},null,2));
+db.close();

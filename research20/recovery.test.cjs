@@ -1,0 +1,58 @@
+const test=require('node:test'),a=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {DatabaseSync}=require('node:sqlite'),{execFileSync}=require('node:child_process');
+const {snapshot,legacy}=require('./history-snapshot.cjs'),{migrate,seal,restore}=require('./recovery.cjs');
+const {learning}=require('./learning.cjs'),{answer,files}=require('./learner-fixtures.cjs');
+test('N16 paired program/data recovery, immutable modern verdicts and outstanding writes',()=>{
+ const root=snapshot(legacy),oldEngine=require(root+'/research20/learning.cjs').learning;
+ const dir=fs.mkdtempSync(path.resolve('../../output/h20-s4/recovery-')),file=n=>path.join(dir,n+'.db');
+ console.log(dir);
+ const old={format:1,version:legacy},current={format:2,version:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim()};
+ const x=require(root+'/research20/learner-fixtures.cjs').fixture(file('old'));
+ const id=x.assign('a'),s=x.role('student','a');
+ const {hash}=s.submit(id,answer(s.view(id)));x.role('observer').observe(id,'independent');
+ const first={hash,pass:true,reason:'合成首审'};x.role('reviewer').review(id,first);
+ const p=x.assign('a','practice',{files:files('new')});
+ const before=s.view(id);a.equal(before.status,'passed');
+ // Stop the legacy writer before copying a closed, checkpointed source.
+ x.l.close();fs.copyFileSync(file('old'),file('working'),fs.constants.COPYFILE_EXCL);
+ const previous=seal(file('old'),file('previous'),old);
+ const migration=[migrate(file('working')),migrate(file('working'))];
+ a.deepEqual(migration.map(r=>r.added),[2,0]);
+ const bind=(l,role)=>l.connect(x.user(role,role==='student'?'a':role),x.res);
+ const l=learning(file('working'),()=>150),student=bind(l,'student'),e=bind(l,'reviewer');
+ a.equal(student.view(id).status,before.status);
+ student.appeal(id,'请复核');const info=e.inspect(id);
+ const cmd={...first,base:info.review.id,appealId:info.appeal.id,operationId:'case',pass:false,reason:'人工复核更正'};
+ e.review(id,cmd);a.equal(student.view(id).status,'failed');
+ a.throws(()=>bind(l,'publisher').assign(x.f,{student:'a',mode:'practice',files:files('new'),hash:x.r.hash,accept:true}),/UNTRUSTED/);
+ const work=answer(student.view(p));
+ const receipt=student.submit(p,work);
+ const late=()=>student.appeal(id,'迟到窗口');
+ const recent=seal(file('working'),file('recent'),current);
+ a.throws(late,/FROZEN/);a.equal(student.view(id).status,'failed');
+ l.close();x.db.close();
+ a.throws(()=>restore(file('recent'),file('mismatch'),recent,old),/WRONG_PAIR/);
+ a.throws(()=>restore(file('recent'),file('forge'),{...recent,...old},old),/INCOMPATIBLE/);
+ fs.copyFileSync(file('recent'),file('bad'));fs.appendFileSync(file('bad'),'x');
+ a.throws(()=>restore(file('bad'),file('invalid'),recent,current),/CORRUPT/);
+ for(const key of ['mismatch','forge','invalid'])a.equal(fs.existsSync(file(key)),false);
+ const rollback=restore(file('previous'),file('fallback'),previous,old);
+ const fallback=oldEngine(file('fallback'),()=>160);
+ a.deepEqual(bind(fallback,'student').view(id),before);
+ a.throws(()=>bind(fallback,'student').appeal(id,'企图覆盖'),/FROZEN/);
+ fallback.close();
+ const recovered=restore(file('recent'),file('forward'),recent,current);
+ const forward=learning(file('forward'),()=>170);
+ const result=bind(forward,'reviewer').inspect(id),saved=bind(forward,'reviewer').inspect(p);
+ a.equal(result.result.status,'failed');a.equal(result.review.appealId,cmd.appealId);
+ a.deepEqual(saved.receipt,receipt);a.deepEqual(saved.work,work);forward.close();
+ const evidence={previous,recent,migration,rollback,recovered,oldStatus:before.status,currentStatus:result.result.status,
+  history:result.history,receipt,late:'FROZEN',providerCalls:0,charges:0,billing:'offline only'};
+ fs.writeFileSync(path.join(dir,'recovery.json'),JSON.stringify(evidence,null,2));
+});
+test('unknown event cannot migrate',()=>{
+ const dir=fs.mkdtempSync(path.resolve('../../output/h20-s4/unknown-')),file=path.join(dir,'unknown.db');
+ learning(file).close();const db=new DatabaseSync(file);
+ db.exec("INSERT INTO learning_events(kind) VALUES ('future')");
+ a.throws(()=>migrate(file),/UNKNOWN_EVENT/);a.equal(db.prepare('PRAGMA user_version').get().user_version,0);db.close();
+});

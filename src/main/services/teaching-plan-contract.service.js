@@ -98,7 +98,7 @@ function confirmPoints(materials, input) {
   return { sourceFingerprint: input.sourceFingerprint, points };
 }
 
-function confirmSchedule(confirmed, input) {
+function confirmSchedule(confirmed, input, policy = {}) {
   if (!Number.isInteger(input.totalMinutes) || input.totalMinutes < 1 ||
       !Array.isArray(input.lessons) || !input.lessons.length) fail('BAD_SCHEDULE', '请填写课程总时长和实际课次。');
   const points = new Map(confirmed.points.map(p => [p.id, p]));
@@ -114,7 +114,13 @@ function confirmSchedule(confirmed, input) {
     sessions.add(lesson.session);
     let lessonMinutes = 0;
     const planned = lesson.activities.map((activity, plannedIndex) => {
-      if (!activities.has(activity.kind) || !Number.isInteger(activity.minutes) || activity.minutes < 1 || !Array.isArray(activity.pointIds)) {
+      const diagnostic = activity.kind === 'diagnostic';
+      // Only a server-checked method pack may admit a non-graded initial probe.
+      if (diagnostic && (policy.diagnosticAllowed !== true || activity.graded ||
+          !Array.isArray(activity.pointIds) || !activity.pointIds.length)) {
+        fail('DIAGNOSTIC_NOT_ALLOWED', '先核实诊断活动的风险和用途，诊断不能计分。');
+      }
+      if ((!diagnostic && !activities.has(activity.kind)) || !Number.isInteger(activity.minutes) || activity.minutes < 1 || !Array.isArray(activity.pointIds)) {
         fail('BAD_ACTIVITY', '第 ' + lesson.session + ' 节第 ' + (plannedIndex + 1) +
           ' 项活动需使用标准类型、正整数分钟和知识点编号数组。');
       }
@@ -124,7 +130,7 @@ function confirmSchedule(confirmed, input) {
       const previouslyTaught = new Set(taught);
       const teaches = activity.kind === 'explain' || activity.kind === 'demonstrate';
       const verifies = activity.kind === 'practice' || activity.kind === 'review';
-      const evidence = verifies && activity.pointIds.length ? requiredText(activity.evidence, 600, '活动验收产物') : '';
+      const evidence = (verifies || diagnostic) && activity.pointIds.length ? requiredText(activity.evidence, 600, '活动验收产物') : '';
       for (const id of activity.pointIds) {
         const point = points.get(id);
         if (!point || seen.has(id) || ['deferred', 'excluded'].includes(point.disposition)) {
@@ -140,7 +146,7 @@ function confirmSchedule(confirmed, input) {
         }
         if (verifies) checked.add(id);
       }
-      return { ...require('./blueprint-delivery.service').normalize(activity), kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
+      return { ...require('./blueprint-delivery.service').normalize(activity), ...(diagnostic ? { graded: false } : {}), kind: activity.kind, minutes: activity.minutes, pointIds: [...activity.pointIds], evidence };
     });
     if (lessonMinutes !== lesson.minutes) fail('LESSON_DURATION_UNBALANCED', '本节各活动用时与课时不一致。');
     courseMinutes += lesson.minutes;

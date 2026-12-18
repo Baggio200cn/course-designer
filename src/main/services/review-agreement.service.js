@@ -20,7 +20,7 @@ async function verify(db,p,key){
   const a=p.agreement;
   if(!a)return; // Old clients still have upstream and artifact compare-and-set checks.
   const rows=await db.listArtifacts({notebookId:Number(p.notebookId),type:DISCUSSION});
-  const latest=rows.filter(x=>x.status!=='deleted' && x.content?.kind==='edit' &&
+  const latest=rows.filter(x=>x.status!=='deleted' && (x.content?.kind==='edit'||x.content?.researchDecision==='pause') &&
     x.content.stage===p.stage && (x.content.lessonNumber||null)===(Number(p.lessonNumber)||null) &&
     (x.content.pageNumber||null)===(Number(p.pageNumber)||null))
     .sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||''))||Number(y.id)-Number(x.id))[0]?.content;
