@@ -21,7 +21,7 @@ export default function LessonMaps({plan,session,maps}){
     <p>这里列出预期表现。学员能否独立完成，需核对实际作品和过程记录。</p>
     {!maps.skills.length && <p>尚未关联练习或复核任务。</p>}
     {maps.skills.map(t=><div key={t.order}>
-      <b>第 {t.order} 项 · {t.goals.join('、')||'目标待核'}</b>
+      <b>第 {t.order} 项 · 知识点目标　{t.goals.join('、')||'目标待核'}</b>
       <p>学员交付　{t.work||'待补充'}</p>
       <p>评价依据　{t.criteria.join('、')||(!t.structured?'待核对':'')}{t.structured?' 请核对本项分项量规':''}</p>
     </div>)}

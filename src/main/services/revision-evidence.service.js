@@ -21,7 +21,7 @@ function readRevisionEvidence(stage, lessonNumber, notebook, artifacts, audit = 
     if (!blueprint) return { state: 'legacy' };
     const { artifact, version, lesson, requirements } = blueprint;
     return {
-      state: 'ready', artifactId: artifact.id, version, audience: lesson.audience, goal: lesson.gradeGoal,
+      state: 'ready', artifactId: artifact.id, version, audience: lesson.audience, goal: lesson.gradeGoal || lesson.goal,
       minutes: lesson.minutes, boundaries: lesson.boundaries, visualDirection: lesson.visualDirection,
       ...(!audit?{requirementSummary:require('./lesson-requirements.service').brief(requirements)}:{}),
       ...(audit ? {activities:lesson.activities,goal:lesson.gradeGoal || lesson.goal,

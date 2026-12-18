@@ -80,6 +80,7 @@ export function Schedule({ schedule, changes, labs=[], refresh }) {
     </details>}
     {schedule.schedule.map((row, index) => <details key={row.session} className="yk-conversation-card" open={index === 0}>
       <summary>第 {row.session} 节 · {row.content} · {row.durationMinutes} 分钟</summary>
+      {row.goal && <p>本节目标　{row.goal}</p>}
       {plan.lessons?.find(l=>Number(l.session)===Number(row.session)) && <LessonMaps plan={plan} session={row.session}/>}
       {(plan.lessons?.find(l=>Number(l.session)===Number(row.session))?.activities || []).map((item, activityIndex) => <div key={activityIndex}>
         <b>{activityNames[item.kind] || item.kind} · {item.minutes} 分钟</b>

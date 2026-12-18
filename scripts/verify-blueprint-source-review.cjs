@@ -15,6 +15,8 @@ async function main(){
  const plan={sourceFingerprint:fingerprint(mats),points:mats.map((m,i)=>({id:'p'+i,title:'日期'+i,objective:'读日期',sourceKind:'material',source:{...chunksOf(m).chunks[0],materialRevision:materialRevision(m)},disposition:'required',difficulty:1,estimateMinutes:1,prerequisiteIds:[]})),
    totalMinutes:135,lessons:schedule.map((r,i)=>({session:r.session,minutes:45,activities:[{kind:'explain',minutes:20,pointIds:[i?'p1':'p0']},{kind:'practice',minutes:25,pointIds:[i?'p1':'p0'],evidence:'标出日期',rubric:'日期和来源均须标明'}]}))};
  const content={schedule,teachingPlan:contract.bindToSchedule(mats,{schedule},plan)};
+ const solo={...plan,totalMinutes:45,lessons:[plan.lessons[0]]};
+ assert.throws(()=>contract.bindToSchedule(mats,{schedule:[schedule[0]]},solo),{code:'REQUIRED_COVERAGE_MISSING'});
  const art=await db.createArtifact({notebookId:nb.id,stage:'schedule',type:'schedule_table',status:'confirmed',confirmed:true,content});
  const changed=[mats[0],{...mats[1],text:'新公告明确写明日期，并标有适用区域。'},{id:'foot',fileName:'视频元数据',tags:['content'],sourceUrl:'https://example.org/videos/1',text:'此处只有标题与版权声明。'}];
  await db.updateNotebook(nb.id,{courseMaterials:changed});
@@ -64,12 +66,14 @@ async function main(){
  const first=await read(),second=await read();
  assert.deepEqual(first.maps,second.maps);
  assert.equal(first.maps.session,2);
+ assert.equal(first.evidence.goal,'能指出公告适用范围');
+ assert.deepEqual(first.maps.skills[0].goals,['读日期']);
  assert.equal(first.maps.version,contract.readLessonBlueprint(await list(),changed,2).version);
  assert.equal(first.maps.knowledge.length,1);
  assert.equal(first.maps.knowledge[0].title,'日期1');
  assert.equal(first.maps.skills[0].work,'标出日期');
  assert.deepEqual(first.maps.skills[0].criteria,['日期和来源均须标明']);
- console.log(JSON.stringify({blueprint:art.id,version:first.maps.version,maps:first.maps}));
+ console.log(JSON.stringify({lessonGoal:first.evidence.goal,blueprint:art.id,version:first.maps.version,maps:first.maps}));
  const stale=(await call('preview')).data;await db.updateNotebook(nb.id,{courseMaterials:[...changed,{id:'new',text:'new'}]});
  assert.equal((await call('apply',{...write,version:stale.version,sourceFingerprint:stale.sourceFingerprint})).success,false);
  console.log('PASS unaffected session, per-point inspect and replacement, refused forged source / stale versions, shared-point lessons remain isolated, reviewed full course');
