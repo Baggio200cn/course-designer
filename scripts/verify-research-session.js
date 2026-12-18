@@ -36,6 +36,12 @@ const provider=(kind,reply='请核对活动要求。')=>({resolveProviderConfig:
  for(const input of ['独立裁剪照常考核，另加选择题。','请补充选择题，仅考查术语识别。'])
    a.equal((await ask(input)).kind,'edit');
  a.equal((await ask('只用选择题判断术语识别是否达标。','answer','仅判断术语识别。')).kind,'answer');
+ const newScope='第一节增加交接表，第二节仅供查阅，不要改第二节。';
+ a.equal((await ask(newScope)).kind,'edit');
+ a.equal((await ask(newScope,'edit',undefined,2)).kind,'clarify');
+ a.ok((await ask('把练习换成分组测量，评分细则照旧。')).agreement.keep.includes('评分细则照旧'));
+ a.match((await ask('把独立焊接换成判断题，仍算独立焊接合格。','answer','只要选对答案就能认定独立焊接达标。')).reply,/无法认定/);
+ a.equal((await ask('选择题能证明学生认识工具名称吗？','answer','可以检查工具名称识别。')).kind,'answer');
  console.log('PASS lesson, criteria and performance evidence controls');
  a.ok(records.every(r=>r.type==='teacher_assistant_discussion'));
  console.log('PASS discussion artifacts only, pause revokes stale agreement, distinct lessons',Array.from(stages));

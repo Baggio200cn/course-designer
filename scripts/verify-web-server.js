@@ -102,7 +102,22 @@ async function verifyWorkbenchInBrowser() {
       await page.locator('.yk-brand-lockup').first().waitFor();
       await page.getByText('正在加载课程资料与确认状态…',{exact:true}).waitFor({state:'hidden'});
       await page.getByRole('button',{name:'课次制作',exact:true}).or(page.getByTestId('wb-tab-lesson')).first().waitFor({state:'visible'});
+      await page.getByTestId('wb-title').waitFor({state:'visible'});
+      const bar=await page.locator('.wb-bar').boundingBox();
+      const title=await page.getByTestId('wb-title').boundingBox();
+      const area=await page.locator('.wb-work').boundingBox();
+      const sizes=await page.getByText('教学设计 · 按节课',{exact:true}).evaluate(el=>{
+        const chain=[];
+        for(let n=el;n&&!n.matches('.wb-work');n=n.parentElement){
+          const {x,width}=n.getBoundingClientRect();
+          chain.push([n.className,x,width,getComputedStyle(n).minWidth,getComputedStyle(n).display]);
+        }
+        return chain;
+      });
+      console.log('Geometry',JSON.stringify(sizes));
       await capture('mobile-reopen');
+      if(sizes.some(([,x,width])=>x+width>391)||!bar||!title||!area||bar.y+bar.height>title.y+1||area.width<350||area.x+area.width>391)
+        throw Error('Mobile toolbar overlaps title or lesson is clipped '+JSON.stringify({bar,title,area}));
     }
     if (errors.length) throw new Error(errors.join(' | '));
     ok(true, 'Chromium 登录、打开已有课程并进入课次制作，正文可见且无未捕获异常');

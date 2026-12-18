@@ -14,7 +14,7 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
   --yk-bg: var(--wb-bg); --yk-panel: var(--wb-panel); --yk-line: var(--wb-line); --yk-ink: var(--wb-ink); --yk-sub: var(--wb-muted);
   --yk-navy: var(--wb-ink); --yk-navy-2: var(--wb-accent); --yk-cyan: var(--wb-accent); --yk-cyan-soft: var(--wb-accent-soft);
   --yk-radius: 6px; --yk-radius-sm: 4px; --yk-shadow: none; --yk-shadow-hover: none;
-  display: grid; grid-template-rows: 40px minmax(0, 1fr) auto; min-height: 0; height: 100%;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; height: 100%;
   background: var(--wb-bg); color: var(--wb-ink); font-size: 14px;
 }
 .v2-shell:has(.wb-root) { height: 100vh; display: flex; flex-direction: column; }
@@ -155,3 +155,29 @@ html[data-yk-shell="wb"] #yuke-job-pill { display: none !important; }
 .wb-runev-row.bad { color: #F87171; }
 .wb-runev-row.warn { color: #FBBF24; }
 .wb-runev-t { color: #8A877E; font-variant-numeric: tabular-nums; }
+
+@media (max-width:700px) {
+  .v2-shell:has(.wb-root) { height:100dvh; }
+  .wb-root .wb-bar { padding:0 8px 4px; gap:4px; }
+  .wb-root .wb-tabs { flex:1 0 100%; justify-content:space-around; }
+  .wb-root .wb-bar-right { flex-wrap:wrap; }
+  .wb-root .wb-main.reading-split[data-adjustable="false"] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .wb-root .wb-list { flex-direction:row; overflow-x:auto; border-bottom:1px solid var(--wb-line); }
+  .wb-root .wb-list-head { white-space:nowrap; padding:4px 8px; }
+  .wb-root .wb-list .wb-legend { display:none; }
+  .wb-root .wb-lesson { flex:none; width:auto; max-width:70vw; padding:4px 8px; }
+  .wb-root .wb-phead,.wb-root .wb-ptabs { padding:5px 8px 0; }
+  .wb-root .wb-phead h1 { font-size:16px; overflow-wrap:anywhere; }
+  .wb-root .wb-status { padding:2px 8px; max-height:3.5em; overflow:auto; }
+  .wb-root .wb-pane { margin:0 6px; grid-template-columns:minmax(0,1fr); }
+  .wb-root .wb-host { padding:8px; min-width:0; }
+  .wb-root .wb-host .v2-stage-center { min-width:0; width:100%; }
+  .wb-root .wb-host .v2-panel { min-width:0; max-width:100%; box-sizing:border-box; padding:12px; }
+  .wb-root .wb-host .v2-panel-head { flex-wrap:wrap; gap:6px; overflow-wrap:anywhere; }
+  .wb-root .wb-host .v2-panel-head > * { min-width:0; white-space:normal; }
+  .wb-root .wb-foot { padding:6px 8px; gap:4px; }
+  .wb-root .wb-foot .wb-meta { min-width:0; max-height:3.5em; overflow:auto; }
+  .wb-root .wb-btn,.wb-root .wb-cbar button { white-space:nowrap; flex-shrink:0; }
+  .wb-root .wb-cbar { overflow:auto; gap:2px; }
+  .wb-root .wb-clive { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+}
